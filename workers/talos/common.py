@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import unicodedata
 import pathlib
 import sys
 from typing import Any
@@ -37,9 +38,33 @@ def table(columns: list, rows: list) -> dict:
     return {"columns": columns, "rows": rows}
 
 
+# A number with an optional unit, not part of a name (U6, R70 and /V3V3 keep their digits). Same rule as keys.ts.
+_NUMBER = re.compile(r"(?<![\w/])[-−+]?\d+(?:[.,]\d+)?\s*(?:%|[a-zA-Zµ°Ω²³/·]+)?")
+
+
+def finding_key(item: dict) -> str:
+    """What a finding is about, never its measured numbers, so a re-run with new values keeps the key."""
+    text = f"{item.get('ref') or ''} {_NUMBER.sub(' ', str(item.get('message', '')))}"
+    text = unicodedata.normalize("NFKD", text.lower())
+    words = [w for w in re.split(r"[^a-z0-9]+", text) if w]
+    words = [w for i, w in enumerate(words) if i == 0 or w != words[0] or i > 1]
+    return "-".join(words)[:60].rstrip("-") or "finding"
+
+
+def with_keys(items: list) -> list:
+    """Every item gets a key: its own if set, else finding_key, made unique with -2, -3..."""
+    seen: dict = {}
+    out = []
+    for it in items:
+        base = it.get("key") or finding_key(it)
+        seen[base] = seen.get(base, 0) + 1
+        out.append({**it, "key": base if seen[base] == 1 else f"{base}-{seen[base]}"})
+    return out
+
+
 def emit(verdict: str, metrics: dict, items: list, assumptions: list, **extra: Any) -> int:  # extra: table, charts, field
     """extra: optional fields such as table= (see table()) or stock_checked=."""
-    json.dump({"verdict": verdict, "metrics": metrics, "items": items, "assumptions": assumptions, **extra}, sys.stdout)
+    json.dump({"verdict": verdict, "metrics": metrics, "items": with_keys(items), "assumptions": assumptions, **extra}, sys.stdout)
     sys.stdout.write("\n")
     return 0
 

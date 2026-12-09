@@ -59,6 +59,9 @@ class Contract:
                     self.assertLessEqual(len(s["points"]), 260)
                     xs = [p[0] for p in s["points"]]
                     self.assertEqual(xs, sorted(xs), "the x axis runs forward")
+        for it in r["items"]:
+            self.assertTrue(it.get("key"), f"every finding has a key: {it}")
+        self.assertEqual(len({it["key"] for it in r["items"]}), len(r["items"]), "keys are unique")
         f = r.get("field")
         if f:
             self.assertIn(f["unit"], ("°C", "mT", "mV"))
@@ -242,3 +245,15 @@ class RailsTest(unittest.TestCase, Contract):
         top = f["layers"][0]["values"]
         self.assertTrue(any(v is None for v in top) and any(v for v in top))
         self.assertTrue(all(n for n in r["table"]["nets"]))
+
+
+class FindingKeyTest(unittest.TestCase):
+    def test_same_as_typescript(self):
+        import sys as _s
+        _s.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "talos"))
+        import common
+        self.assertEqual(common.finding_key({"ref": "R70", "message": "/VSYS sags 60.5 mV (2.8 % of 2.2 V), over 3 %"}),
+                         common.finding_key({"ref": "R70", "message": "/VSYS sags 91.2 mV (4.1 % of 2.2 V), over 3 %"}))
+        self.assertEqual(common.finding_key({"message": "U6 is 3.4 mm from H2"}), "u6-is-from-h2")
+        self.assertEqual([i["key"] for i in common.with_keys([{"message": "Clearance 0.1 mm", "ref": "U6"}, {"message": "Clearance 0.12 mm", "ref": "U6"}])],
+                         ["u6-clearance", "u6-clearance-2"])

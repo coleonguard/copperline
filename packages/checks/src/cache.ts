@@ -53,7 +53,7 @@ export class EvidenceStore {
     writeFileSync(join(this.root, e.check, `${e.inputs_hash}.json`), JSON.stringify(e, null, 1));
   }
 
-  view(check: string, current_hash: string, title = check): EvidenceView {
+  view(check: string, current_hash: string, title = check): Omit<EvidenceView, 'headline'> {
     const runs = this.all(check);
     const latest = runs[0];
     if (!latest) {

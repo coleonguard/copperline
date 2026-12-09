@@ -35,23 +35,8 @@ export function ago(then_ms: number, now_ms: number): string {
 
 export const netName = (net: string): string => net.replace(/^\//, '');
 
-/** The headline number for a check's results cell. */
-export function headline(v: EvidenceView): { value: string; unit: string } {
-  const m = v.metrics;
-  if ((v.check === 'drc' || v.check === 'erc') && m.errors && m.unwaived_warnings) {
-    const issues = m.errors.value + m.unwaived_warnings.value;
-    return { value: String(issues), unit: issues === 1 ? 'issue' : 'issues' };
-  }
-  if (v.check === 'spice' && m.cases && m.failing_cases) return { value: `${m.cases.value - m.failing_cases.value}`, unit: `/ ${m.cases.value} cases pass` };
-  if (v.check === 'power' && m.sleep_ua) return { value: n(m.sleep_ua.value, 1), unit: 'µA asleep' };
-  if (v.check === 'thermal' && m.hottest_tj_c) return { value: n(m.hottest_tj_c.value, 1), unit: '°C hottest part' };
-  if (v.check === 'magnet' && m.close_gap_mm) return { value: n(m.close_gap_mm.value, 1), unit: 'mm door gap closes' };
-  if (v.check === 'rails' && m.worst_drop_mv) return { value: n(m.worst_drop_mv.value, 1), unit: 'mV worst rail drop' };
-  if (v.check === 'antenna' && m.nearest_large_mm) return { value: n(m.nearest_large_mm.value, 1), unit: 'mm to nearest large part' };
-  if (v.check === 'stock' && m.parts_short) return { value: String(m.parts_short.value), unit: 'parts short' };
-  const first = Object.entries(m)[0];
-  return first ? { value: n(first[1].value), unit: first[1].unit || first[0] } : { value: '—', unit: '' };
-}
+/** The headline number for a check's results cell: the check's own (the agent reads the same words). */
+export const headline = (v: EvidenceView): { value: string; unit: string } => v.headline ?? { value: '—', unit: '' };
 
 /** What a verdict looks like on screen: stale or missing evidence is unknown, never pass. */
 export function shownVerdict(v: EvidenceView): { word: string; tone: 'ok' | 'bad' | 'dim' } {

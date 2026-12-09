@@ -1,7 +1,7 @@
 import type { Change, EvidenceView } from '../src/types';
 
 export const ev = (over: Partial<EvidenceView>): EvidenceView => ({
-  check: 'drc', title: 'DRC', inputs_hash: 'h', verdict: 'pass', stale: false, regressions: [], ran_ms: 1, duration_ms: 1, assumptions: [], items: [],
+  check: 'drc', title: 'DRC', inputs_hash: 'h', verdict: 'pass', stale: false, regressions: [], ran_ms: 1, duration_ms: 1, assumptions: [], items: [], headline: { value: '0', unit: 'issues' },
   metrics: { errors: { value: 0, unit: '', limit: 0, better: 'lower' }, unwaived_warnings: { value: 0, unit: '', limit: 0, better: 'lower' } },
   ...over,
 });

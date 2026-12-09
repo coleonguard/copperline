@@ -119,16 +119,6 @@ describe('fields', () => {
   });
 });
 
-describe('strip headlines for the physics checks', () => {
-  it('leads with the hottest part and the door gap that still closes', async () => {
-    const { headline } = await import('../src/describe');
-    const m = (value: number, unit: string, better: 'higher' | 'lower', limit?: number) => ({ value, unit, better, limit });
-    expect(headline(ev({ check: 'thermal', metrics: { board_max_c: m(43.1, '°C', 'lower'), hottest_tj_c: m(46.9, '°C', 'lower', 115) } })))
-      .toEqual({ value: '46.9', unit: '°C hottest part' });
-    expect(headline(ev({ check: 'magnet', metrics: { touching_mt: m(90.4, 'mT', 'lower'), close_gap_mm: m(6.4, 'mm', 'higher', 5) } })))
-      .toEqual({ value: '6.4', unit: 'mm door gap closes' });
-  });
-});
 
 describe('fieldColor', () => {
   const base = { unit: '°C', x0_mm: 0, y0_mm: 0, cell_mm: 1, rows: 1, cols: 1, layers: [], min: 25, max: 45, levels: [], note: '' };
@@ -178,14 +168,11 @@ describe('distance and voltage maps', () => {
   });
 });
 
-describe('headlines for rails and antenna', () => {
-  const view = (check: string, metrics: Record<string, { value: number; unit: string; better: 'lower' | 'higher' }>) =>
-    ({ check, metrics, title: check, stale: false, regressions: [], verdict: 'pass', items: [], assumptions: [], inputs_hash: '', ran_ms: 0, duration_ms: 0 }) as never;
-  it('says the worst rail drop and the nearest large part', async () => {
+
+describe('strip headlines', () => {
+  it('come from the check, as the agent reads them', async () => {
     const { headline } = await import('../src/describe');
-    expect(headline(view('rails', { worst_drop_pct: { value: 2.75, unit: '%', better: 'lower' }, worst_drop_mv: { value: 60.5, unit: 'mV', better: 'lower' } })))
-      .toEqual({ value: '60.5', unit: 'mV worst rail drop' });
-    expect(headline(view('antenna', { nearest_large_mm: { value: 0.8, unit: 'mm', better: 'higher' }, copper_in_keepout: { value: 0, unit: '', better: 'lower' } })))
-      .toEqual({ value: '0.8', unit: 'mm to nearest large part' });
+    expect(headline({ headline: { value: '60.5', unit: 'mV worst rail drop' } } as never)).toEqual({ value: '60.5', unit: 'mV worst rail drop' });
+    expect(headline({} as never)).toEqual({ value: '—', unit: '' });
   });
 });

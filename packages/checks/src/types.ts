@@ -1,6 +1,7 @@
 export type Verdict = 'pass' | 'fail' | 'needs_bench' | 'unknown';
 export interface Metric { value: number; unit: string; limit?: number; better: 'higher' | 'lower' }
-export interface EvidenceItem { severity: 'error' | 'warning' | 'info'; message: string; ref?: string; x_mm?: number; y_mm?: number }
+/** key: what the finding is about, stable across re-runs (address finding:<check>/<key>); the runner fills it when a check leaves it out. */
+export interface EvidenceItem { severity: 'error' | 'warning' | 'info'; message: string; ref?: string; x_mm?: number; y_mm?: number; key?: string }
 /**
  * Detail rows for the results drawer (SPICE cases, power loads, the BOM). `refs` and `nets`, when present, have
  * one entry per row: the parts and nets that row is about, matched by name from the board (never by position).
@@ -53,6 +54,8 @@ export interface EvidenceView extends Evidence {
   stale: boolean;
   /** Metric keys that got worse since the previous passing run while still within their limit. */
   regressions: string[];
+  /** The headline number and its words, as the results strip shows it. */
+  headline: { value: string; unit: string };
 }
 /** What a check reports; the runner adds the bookkeeping fields. */
 export type CheckResult = Pick<Evidence, 'verdict' | 'metrics' | 'items' | 'assumptions' | 'table' | 'charts' | 'field' | 'as_of'>;
