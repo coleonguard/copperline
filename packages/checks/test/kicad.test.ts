@@ -16,6 +16,18 @@ describe('KiCad checks', () => {
     expect(v!.stale).toBe(false);
   });
 
+  it('judges new copper against the pour as KiCad would refill it, not the fill saved before the edit', async () => {
+    const dir = tempCopy();
+    const { readFileSync, writeFileSync, readdirSync } = await import('node:fs');
+    const { addTrack } = await import('@copperline/kicad-format');
+    const pcb = dir + '/' + readdirSync(dir).find((f) => f.endsWith('.kicad_pcb'));
+    // A V3V3 track across open B.Cu, where the saved GND fill still covers it.
+    const { text } = addTrack(readFileSync(pcb, 'utf8'), { x1_mm: 116, y1_mm: 134.2, x2_mm: 117, y2_mm: 134.2, width_mm: 0.25, layer: 'B.Cu', net: '/V3V3' });
+    writeFileSync(pcb, text);
+    const [v] = await runChecks(dir, [drc], new EvidenceStore(dir));
+    expect(v!.items.filter((i) => /zone/i.test(i.message) && i.severity === 'error')).toEqual([]);
+  });
+
   it('fails DRC when a waiver is missing', async () => {
     const dir = tempCopy();
     const { writeFileSync } = await import('node:fs');

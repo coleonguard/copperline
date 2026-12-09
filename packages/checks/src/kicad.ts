@@ -77,7 +77,7 @@ export const drc: CheckAdapter = {
   title: 'DRC',
   inputs: async (dir) => filesMatching(dir, (r) => /\.(kicad_pcb|kicad_sch|kicad_pro|kicad_dru)$/.test(r) || r === 'fp-lib-table' || r === 'sym-lib-table' || (isLib(r) && /\.(kicad_mod|kicad_sym)$/.test(r)) || r === WAIVERS_FILE),
   run: async (dir) => {
-    const report = await kicadJson(['pcb', 'drc', '--schematic-parity', join(dir, one(dir, '.kicad_pcb'))]);
+    const report = await kicadJson(['pcb', 'drc', '--schematic-parity', '--refill-zones', join(dir, one(dir, '.kicad_pcb'))]);
     const list = (k: string): KiViolation[] => (report[k] as KiViolation[] | undefined) ?? [];
     const all = [...list("violations"), ...list("unconnected_items"), ...list("schematic_parity")];
     return summarise(all, 'drc', dir, true);

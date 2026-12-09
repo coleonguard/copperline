@@ -90,3 +90,26 @@ describe('readBoard', () => {
     expect(board.zones.find((z) => z.net === '/GND')!.keepout).toBeUndefined();
   });
 });
+
+describe('custom pads', () => {
+  it('are as big as their primitives, not only their anchor (JP3, a rounded solder jumper)', () => {
+    const b = readBoard(fixturePcb());
+    const jp3 = b.footprints.find((f) => f.ref === 'JP3')!;
+    const p1 = jp3.pads.find((p) => p.number === '1')!;
+    expect(p1.shape).toBe('custom');
+    expect(p1.w_mm).toBeCloseTo(1.0, 6);
+    expect(p1.h_mm).toBeCloseTo(1.5, 6);
+    expect(p1.x_mm).toBeCloseTo(191.75, 6);
+    expect(p1.y_mm).toBeCloseTo(138.55, 6);
+  });
+
+  it('centre on their copper when the primitives sit to one side of the anchor', () => {
+    const pcb = `(kicad_pcb (footprint "x" (layer "F.Cu") (at 10 10 90) (property "Reference" "X1" (at 0 0 0) (layer "F.SilkS"))
+      (pad "1" smd custom (at 0 0 90) (size 0.4 0.4) (layers "F.Cu") (primitives (gr_rect (start 0 -0.2) (end 2 0.2) (width 0) (fill yes))))))`;
+    const p = readBoard(pcb).footprints[0]!.pads[0]!;
+    expect([p.w_mm, p.h_mm]).toEqual([2.2, 0.4].map((v) => expect.closeTo(v, 6)) as never);
+    // 1 mm along the pad's own x, which the 90° pad turns to point up the board (-y).
+    expect(p.x_mm).toBeCloseTo(9.9 + 0.1, 6);
+    expect(p.y_mm).toBeCloseTo(10 - 0.9, 6);
+  });
+});

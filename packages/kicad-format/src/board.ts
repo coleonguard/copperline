@@ -100,6 +100,32 @@ function shapePoints(g: SList): Pt[] {
 
 const toSegments = (pts: Pt[]): Segment[] => pts.slice(1).map((b, i) => ({ a: pts[i]!, b }));
 
+/** The box around a custom pad's primitives, in the pad's own frame, grown from the anchor's box. */
+function primitiveBox(prims: SList, box: [number, number, number, number]): [number, number, number, number] {
+  let [x0, y0, x1, y1] = box;
+  const add = (x: number, y: number, r = 0) => { x0 = Math.min(x0, x - r); y0 = Math.min(y0, y - r); x1 = Math.max(x1, x + r); y1 = Math.max(y1, y + r); };
+  for (const g of prims.items) {
+    if (g.kind !== 'list') continue;
+    const half = Number(arg(g, 'width') ?? 0) / 2;
+    const pt = (name: string): Pt => at(g, name) as Pt;
+    switch (head(g)) {
+      case 'gr_circle': {
+        const [cx = 0, cy = 0] = pt('center');
+        const [ex = 0, ey = 0] = pt('end');
+        add(cx, cy, Math.hypot(ex - cx, ey - cy) + half);
+        break;
+      }
+      case 'gr_poly':
+        for (const q of children(child(g, 'pts') ?? g, 'xy')) add(Number(atomValue(q.items[1]!)), Number(atomValue(q.items[2]!)), half);
+        break;
+      case 'gr_rect': case 'gr_line': case 'gr_arc':
+        for (const n of ['start', 'mid', 'end']) if (child(g, n)) add(...pt(n), half);
+        break;
+    }
+  }
+  return [x0, y0, x1, y1];
+}
+
 function readFootprint(fp: SList): Footprint {
   const [fx = 0, fy = 0, frot = 0] = at(fp, 'at');
   const props = Object.fromEntries(children(fp, 'property').map((p) => [atomValue(p.items[1]!), atomValue(p.items[2]!)]));
@@ -109,8 +135,15 @@ function readFootprint(fp: SList): Footprint {
   };
   const pads: Pad[] = children(fp, 'pad').map((p) => {
     const [px = 0, py = 0, prot = 0] = at(p, 'at');
-    const [w = 0, h = 0] = at(p, 'size');
-    const [x_mm, y_mm] = place([px, py]);
+    let [w = 0, h = 0] = at(p, 'size');
+    let [x_mm, y_mm] = place([px, py]);
+    const prims = child(p, 'primitives');
+    if (prims) {
+      // A custom pad's copper is its anchor plus its primitives: size and centre come from all of them.
+      const [x0, y0, x1, y1] = primitiveBox(prims, [-w / 2, -h / 2, w / 2, h / 2]);
+      const [ox, oy] = rotate([(x0 + x1) / 2, (y0 + y1) / 2], prot);
+      [w, h, x_mm, y_mm] = [x1 - x0, y1 - y0, x_mm + ox, y_mm + oy];
+    }
     const drill = child(p, 'drill');
     const drillNums = drill ? drill.items.slice(1).filter((x) => x.kind === 'atom' && !Number.isNaN(Number(atomValue(x)))) : [];
     return {

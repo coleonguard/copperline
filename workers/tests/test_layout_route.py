@@ -84,6 +84,36 @@ class Route(unittest.TestCase):
         self.assertEqual(violations(done, S), set())
         self.assertEqual(len(islands(done, "A")), 1)
 
+    def test_no_part_of_a_track_enters_a_keepout_that_forbids_tracks(self):
+        # A keep-out strip whose edge lies just beside the straight path: the track's edge, not only its centre, stays out.
+        ko = {"uuid": "k", "net": "", "layer": "F.Cu", "layers": ["F.Cu", "B.Cu"], "outline": [[4, 3.05], [16, 3.05], [16, 4], [4, 4]],
+              "keepout": {"tracks": False, "vias": False, "pads": True, "copperpour": False, "footprints": True}}
+        b = two_resistors()
+        b["zones"] = [ko]
+        _, res = run("route.py", {"board": b, "settings": S})
+        self.assertEqual(res["score"]["failed"], 0)
+        for o in res["ops"]:
+            if o["kind"] == "add_track" and max(o["x1_mm"], o["x2_mm"]) > 4 and min(o["x1_mm"], o["x2_mm"]) < 16:
+                near = max(o["y1_mm"], o["y2_mm"]) + o["width_mm"] / 2
+                far = min(o["y1_mm"], o["y2_mm"]) - o["width_mm"] / 2
+                self.assertTrue(near <= 3.05 or far >= 4, o)
+            if o["kind"] == "add_via":
+                self.assertFalse(4 - 0.3 < o["x_mm"] < 16 + 0.3 and 3.05 - 0.3 < o["y_mm"] < 4 + 0.3, o)
+
+    def test_no_via_in_a_keepout_that_forbids_vias_even_where_tracks_may_go(self):
+        # A wall on F.Cu forces a via; the only room for it on the left is a no-vias area (tracks allowed).
+        wall = {"uuid": "w", "net": "", "layer": "F.Cu", "layers": ["F.Cu"], "outline": [[9.5, 0], [10.5, 0], [10.5, 10], [9.5, 10]],
+                "keepout": {"tracks": False, "vias": True, "pads": True, "copperpour": False, "footprints": True}}
+        novia = {"uuid": "n", "net": "", "layer": "F.Cu", "layers": ["F.Cu", "B.Cu"], "outline": [[3, 0], [9.5, 0], [9.5, 10], [3, 10]],
+                 "keepout": {"tracks": True, "vias": False, "pads": True, "copperpour": False, "footprints": True}}
+        b = two_resistors()
+        b["zones"] = [wall, novia]
+        _, res = run("route.py", {"board": b, "settings": S})
+        vias = [o for o in res["ops"] if o["kind"] == "add_via"]
+        self.assertTrue(vias)
+        for v in vias:
+            self.assertFalse(3 - 0.3 < v["x_mm"] < 9.5 + 0.3, v)
+
     def test_same_input_same_result(self):
         b = two_resistors()
         self.assertEqual(run("route.py", {"board": b, "settings": S})[1]["ops"], run("route.py", {"board": b, "settings": S})[1]["ops"])

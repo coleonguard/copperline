@@ -60,12 +60,20 @@ class Grid:
             if v["uuid"] not in skip_vias:
                 for L in LAYERS:
                     self.claim_disc(L, v["net"], v["x_mm"], v["y_mm"], v["size_mm"] / 2 + self.reach)
+        # Keep-outs: KiCad forbids any part of an item inside, so a track's centre keeps half its width away,
+        # and a via's centre its radius (on every layer it passes through).
+        self.no_via = set()
         for z in board.get("zones", []):
             ko = z.get("keepout")
-            if ko and not ko.get("tracks", True):
+            if not ko:
+                continue
+            if not ko.get("tracks", True):
                 for L in z.get("layers") or [z["layer"]]:
                     if L in LAYERS:
-                        self._wall_poly(L, z["outline"])
+                        for idx in self._poly_cells(z["outline"], self.half + 0.01):
+                            self.own[L][idx] = -1
+            if not ko.get("vias", True):
+                self.no_via.update(self._poly_cells(z["outline"], self.s["via_mm"] / 2 + 0.01))
 
     # ---- cells -------------------------------------------------------------------------------------
     def cell(self, x, y):
@@ -130,15 +138,19 @@ class Grid:
                     for L in LAYERS:
                         self.own[L][j * self.nx + i] = -1
 
-    def _wall_poly(self, L, pts):
+    def _poly_cells(self, pts, grow):
+        """Cells inside a polygon or within grow of its edges."""
         xs, ys = [p[0] for p in pts], [p[1] for p in pts]
         poly = [{"a": pts[k], "b": pts[(k + 1) % len(pts)]} for k in range(len(pts))]
-        for i, j, x, y in self._cells(min(xs), min(ys), max(xs), max(ys)):
-            if inside_outline({"outline": poly}, x, y + 1e-7):
-                self.own[L][j * self.nx + i] = -1
+        for i, j, x, y in self._cells(min(xs) - grow, min(ys) - grow, max(xs) + grow, max(ys) + grow):
+            if inside_outline({"outline": poly}, x, y + 1e-7) or any(
+                    seg_point_dist(e["a"][0], e["a"][1], e["b"][0], e["b"][1], x, y) <= grow for e in poly):
+                yield j * self.nx + i
 
     # ---- search ------------------------------------------------------------------------------------
     def via_fits(self, i, j, nid) -> bool:
+        if j * self.nx + i in self.no_via:
+            return False
         k = math.ceil((self.s["via_mm"] / 2 - self.half) / self.g)
         for L in LAYERS:
             o = self.own[L]

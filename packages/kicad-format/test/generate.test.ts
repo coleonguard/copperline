@@ -1,10 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { readBoard } from '../src/board.js';
-import { generateBoard } from '../src/generate.js';
+import { generateBoard, type GenPart } from '../src/generate.js';
 
 const mod = (n: string) => readFileSync(new URL(`./fixtures/mods/${n}.kicad_mod`, import.meta.url), 'utf8');
-const parts = [
+const parts: GenPart[] = [
   { ref: 'U1', value: 'LDO', footprint: 'Package_TO_SOT_SMD:SOT-23-5', mod: mod('SOT-23-5'), pins: { '1': 'VIN', '2': 'GND', '3': 'VIN', '5': 'VOUT' } },
   { ref: 'C1', value: '1u', footprint: 'Capacitor_SMD:C_0402_1005Metric', mod: mod('C_0402_1005Metric'), pins: { '1': 'VIN', '2': 'GND' } },
   { ref: 'C2', value: '1u', footprint: 'Capacitor_SMD:C_0402_1005Metric', mod: mod('C_0402_1005Metric'), pins: { '1': 'VOUT', '2': 'GND' } },
@@ -32,7 +32,7 @@ describe('a new board from a netlist', () => {
     const bs = b.footprints.map(box);
     for (let i = 0; i < bs.length; i++) for (let j = i + 1; j < bs.length; j++) {
       const [a, c] = [bs[i]!, bs[j]!];
-      expect(a[2] <= c[0] || c[2] <= a[0] || a[3] <= c[1] || c[3] <= a[1]).toBe(true);
+      expect(a[2]! <= c[0]! || c[2]! <= a[0]! || a[3]! <= c[1]! || c[3]! <= a[1]!).toBe(true);
     }
   });
 
