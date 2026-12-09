@@ -72,6 +72,9 @@ export class BoardScene {
   private ghosts = new Graphics();
   private ghostFill = new Graphics();
   private ghostCopper = new Graphics();
+  /** Silkscreen references where the board prints them, shown once they are big enough to read. */
+  private silk: Container | null = null;
+  private silkMinMm = Infinity;
   private ghostLabels = new Container();
   private markG = new Graphics();
   private markLabels = new Container();
@@ -275,7 +278,8 @@ export class BoardScene {
     this.world.addChild(this.viaLayer, this.fieldC);
     this.parts = new Container();
     for (const f of board.footprints) this.parts.addChild(this.buildFootprint(f));
-    this.world.addChild(this.buildMarks(board), this.parts, this.markG, this.markLabels, this.highlight, this.ghostFill, this.ghostCopper, this.ghosts, this.ghostLabels);
+    this.silk = this.buildSilk(board);
+    this.world.addChild(this.buildMarks(board), this.parts, this.silk, this.markG, this.markLabels, this.highlight, this.ghostFill, this.ghostCopper, this.ghosts, this.ghostLabels);
     this.applyLayers();
     this.drawMarks();
     this.drawHighlight();
@@ -550,7 +554,8 @@ export class BoardScene {
           const size = f?.ref_text?.size_mm ?? 0.8;
           const w = 0.72 * size * op.ref.length;
           rect(op.x_mm - w / 2, op.y_mm - size / 2, op.x_mm + w / 2, op.y_mm + size / 2);
-          label(op.ref, op.x_mm, op.y_mm, size * 0.9, op.layer ? 0.45 : 0.9);
+          // A label only once it is big enough to read; smaller, the box alone says where it goes.
+          if (size / px >= 9) label(op.ref, op.x_mm, op.y_mm, size * 0.9, op.layer ? 0.45 : 0.9);
           if (f?.ref_text) dashed(g, [f.ref_text.x_mm, f.ref_text.y_mm], [op.x_mm, op.y_mm], 2 * px, 3 * px);
         } else if (op.kind === 'set_marks') {
           for (const r of op.rects) {
@@ -563,6 +568,24 @@ export class BoardScene {
     g.stroke({ width: 1.5 * px, color: C.white, alpha: 0.9 });
     for (const t of removed.tracks) g.moveTo(t.x1_mm, t.y1_mm).lineTo(t.x2_mm, t.y2_mm).stroke({ width: t.width_mm, color: C.bad, alpha: 0.35, cap: 'round' });
     for (const v of removed.vias) g.circle(v.x_mm, v.y_mm, v.size_mm / 2).fill({ color: C.bad, alpha: 0.35 });
+  }
+
+  private buildSilk(board: Board): Container {
+    const c = new Container();
+    this.silkMinMm = Infinity;
+    for (const f of board.footprints) {
+      const r = f.ref_text;
+      if (!r || r.hidden || !r.layer.endsWith('SilkS')) continue;
+      const t = new Text({ text: f.ref, style: { fontFamily: 'JetBrains Mono', fontSize: 48, fill: C.white } });
+      t.anchor.set(0.5);
+      t.scale.set((r.size_mm * 0.9) / 48);
+      t.position.set(r.x_mm, r.y_mm);
+      t.alpha = 0.7;
+      c.addChild(t);
+      this.silkMinMm = Math.min(this.silkMinMm, r.size_mm);
+    }
+    c.visible = this.silkMinMm * this.scale >= 9;
+    return c;
   }
 
   /** Drawings layout jobs keep on the board (housing and keep-out marks): faint outlines with their labels. */
@@ -599,6 +622,7 @@ export class BoardScene {
   }
 
   private viewChanged(): void {
+    if (this.silk) this.silk.visible = this.silkMinMm * this.scale >= 9;
     this.placeFocus();
     this.drawMarks();
     this.drawGhosts();
