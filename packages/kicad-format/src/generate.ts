@@ -151,6 +151,7 @@ export function generateBoard(input: GenInput): GenResult {
   h = Math.max(h, Math.ceil(used));
   const [ox, oy] = ORIGIN;
   const outline = `\t(gr_rect\n\t\t(start ${fmt(ox)} ${fmt(oy)})\n\t\t(end ${fmt(ox + w)} ${fmt(oy + h)})\n\t\t(stroke\n\t\t\t(width 0.05)\n\t\t\t(type default)\n\t\t)\n\t\t(fill no)\n\t\t(layer "Edge.Cuts")\n\t\t(uuid ${quote(uid(input.name, 'outline'))})\n\t)`;
-  const fps = input.parts.map((p) => embedFootprint(p, ...pos.get(p.ref)!));
+  // In reference order, so the same netlist gives the same file whatever order it lists its parts in.
+  const fps = [...input.parts].sort((a, b) => a.ref.localeCompare(b.ref, 'en', { numeric: true })).map((p) => embedFootprint(p, ...pos.get(p.ref)!));
   return { text: [HEADER(input.name), ...fps, outline, ')', ''].join('\n'), w_mm: w, h_mm: h };
 }
