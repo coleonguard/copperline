@@ -56,3 +56,20 @@ export function shownVerdict(v: EvidenceView): { word: string; tone: 'ok' | 'bad
   if (v.verdict === 'needs_bench') return { word: 'needs bench', tone: 'dim' };
   return { word: 'fail', tone: 'bad' };
 }
+
+export type TimelineItem =
+  | { kind: 'change'; change: import('./types').Change; at_ms: number }
+  | { kind: 'thread'; thread: import('./types').Thread; at_ms: number }
+  | { kind: 'message'; thread: import('./types').Thread; message: import('./types').Message; at_ms: number };
+
+/** Changes and conversations in one list, newest first. Open proposals are left out: they have their own cards. */
+export function timeline(history: import('./types').Change[], threads: import('./types').Thread[]): TimelineItem[] {
+  const items: TimelineItem[] = [
+    // Choices not taken in a thread stay in the thread, not here.
+    ...history.filter((c) => c.state !== 'proposed' && !(c.thread && c.state === 'rejected')).map((c) => ({ kind: 'change' as const, change: c, at_ms: c.created_ms })),
+    ...threads.filter((t) => t.anchor !== null && t.messages.length).map((t) => ({ kind: 'thread' as const, thread: t, at_ms: t.messages.at(-1)!.at_ms })),
+    // The general conversation reads like a chat: each message is its own entry.
+    ...threads.filter((t) => t.anchor === null).flatMap((t) => t.messages.map((m) => ({ kind: 'message' as const, thread: t, message: m, at_ms: m.at_ms }))),
+  ];
+  return items.sort((a, b) => b.at_ms - a.at_ms);
+}

@@ -1,0 +1,125 @@
+import { expect, type Page, test } from '@playwright/test';
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { ROOT, serveFixture } from './serve';
+
+// Walks through milestone 1.5 as a person would, with an agent answering over the studio API
+// (what the MCP tools call). Saves numbered screenshots to docs/design/milestone-1.5/.
+const SHOTS = join(ROOT, 'docs/design/milestone-1.5');
+mkdirSync(SHOTS, { recursive: true });
+let studio: Awaited<ReturnType<typeof serveFixture>>;
+test.beforeAll(async () => { studio = await serveFixture(4399); });
+test.afterAll(() => studio?.close());
+
+const AGENT = { kind: 'agent', name: 'Claude Code' };
+type Fp = { ref: string; x_mm: number; y_mm: number; rot_deg: number };
+type Thread = { id: string; anchor: unknown; messages: { id: string; text: string; actions: { label: string; change_id?: string; chosen?: boolean }[] }[] };
+const shot = (page: Page, name: string) => page.waitForTimeout(900).then(() => page.screenshot({ path: join(SHOTS, `${name}.png`) }));
+
+/** Screen position of a board point, using the same fit as the board view (36 px padding, centred). */
+async function boardPoint(page: Page, x_mm: number, y_mm: number) {
+  const box = (await page.locator('.board-canvas').boundingBox())!;
+  const st = (await studio.call('/api/state')) as { board: { outline: { a: [number, number]; b: [number, number] }[] } };
+  const pts = st.board.outline.flatMap((s) => [s.a, s.b]);
+  const xs = pts.map((p) => p[0]); const ys = pts.map((p) => p[1]);
+  const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  const s = Math.min((box.width - 72) / (x1 - x0), (box.height - 72) / (y1 - y0));
+  const ox = (box.width - (x1 - x0) * s) / 2 - x0 * s;
+  const oy = (box.height - (y1 - y0) * s) / 2 - y0 * s;
+  return { x: box.x + ox + x_mm * s, y: box.y + oy + y_mm * s };
+}
+
+test('comment on a part, choose the agent’s fix, chat, open results, export for JLCPCB', async ({ page }) => {
+  page.on('dialog', (d) => void d.accept());
+  // The agent starts listening, as Claude Code does after "work with me in Copperline".
+  let after = 0;
+  const listen = () => studio.call(`/api/activity?after=${after}&wait_ms=30000`) as Promise<{ seq: number; activity: { kind: string; thread?: string; text?: string }[] }>;
+  let heard = listen();
+  // Claude Code loops on wait_for_activity; keep one long poll open the whole time so the studio shows it listening.
+  let stop = false;
+  void (async () => { while (!stop) await studio.call('/api/activity?after=999999&wait_ms=20000').catch(() => undefined); })();
+
+  await page.goto(`${studio.url}/?token=${studio.token}`);
+  await expect(page.locator('.board-canvas[data-ready="true"]')).toBeAttached();
+  await expect(page.locator('.cell', { hasText: 'DRC' }).locator('.verdict')).toHaveText(/pass/);
+  await expect(page.locator('.topbar')).toContainText('listening');
+  await shot(page, '01-studio');
+
+  // 1. Comment on U6: press C, click the part, type.
+  const st = (await studio.call('/api/state')) as { board: { footprints: Fp[] } };
+  const u6 = st.board.footprints.find((f) => f.ref === 'U6')!;
+  await page.keyboard.press('c');
+  const at = await boardPoint(page, u6.x_mm, u6.y_mm);
+  await page.mouse.click(at.x, at.y);
+  const draft = page.getByRole('dialog', { name: /New comment on U6/ });
+  await expect(draft).toBeVisible();
+  await draft.locator('textarea').fill('Is U6 too close to J9? Worried about the connector body.');
+  await shot(page, '02-comment-draft');
+  await draft.locator('textarea').press('Enter');
+  const card = page.getByRole('dialog', { name: /Thread on U6/ });
+  await expect(card).toContainText('Worried about the connector body');
+
+  // 2. The agent hears it and answers with three buttons.
+  let got = await heard;
+  expect(got.activity[0]).toMatchObject({ kind: 'message', text: expect.stringContaining('Is U6 too close') });
+  after = got.seq;
+  const tid = got.activity[0]!.thread!;
+  await studio.call('/api/focus', { note: 'Measuring U6 to J9', ref: 'U6' });
+  await studio.call(`/api/threads/${tid}/messages`, { author: AGENT, text: 'Yes: its courtyard overlaps J9 by about 0.4 mm. Three options:', actions: [
+    { label: 'Move 3 mm left', summary: 'Move U6 3 mm left, clear of J9', ops: [{ kind: 'move_part', ref: 'U6', x_mm: u6.x_mm - 3, y_mm: u6.y_mm, rot_deg: u6.rot_deg }] },
+    { label: 'Rotate 90°', summary: 'Rotate U6 90°', ops: [{ kind: 'move_part', ref: 'U6', x_mm: u6.x_mm, y_mm: u6.y_mm, rot_deg: (u6.rot_deg + 90) % 360 }] },
+    { label: 'Keep as is' },
+  ] });
+  await expect(card.getByRole('button', { name: 'Move 3 mm left' })).toBeVisible();
+  await shot(page, '03-agent-offers-choices');
+
+  // 3. Press one: it applies (one commit), the other proposal is withdrawn.
+  heard = listen();
+  await card.getByRole('button', { name: 'Move 3 mm left' }).click();
+  await expect(card.getByRole('button', { name: /Move 3 mm left/ })).toHaveAttribute('aria-pressed', 'true');
+  got = await heard;
+  expect(got.activity.map((a) => a.kind)).toContain('accepted');
+  after = got.seq;
+  expect(studio.git('log', '-1', '--format=%B')).toMatch(/Move U6 3 mm left[\s\S]*Co-Authored-By: Claude Code \(via Copperline\)/);
+  await studio.call(`/api/threads/${tid}/messages`, { author: AGENT, text: 'Moved. Its tracks now need rerouting: DRC lists them. I can reroute next.' });
+  await shot(page, '04-choice-applied');
+  await page.keyboard.press('Escape');
+
+  // 4. General chat in the Activity column.
+  heard = listen();
+  const compose = page.getByPlaceholder('Message the agent');
+  await compose.fill('Can you get this ready for JLCPCB?');
+  await compose.press('Enter');
+  got = await heard;
+  after = got.seq;
+  const general = got.activity[0]!.thread!;
+  await studio.call(`/api/threads/${general}/messages`, { author: AGENT,
+    text: 'Stock covers 5 boards, but DRC fails until U6 is rerouted. Look at DRC first, or export anyway?', actions: [{ label: 'Check DRC first' }, { label: 'Export anyway' }] });
+  await studio.call('/api/focus', { note: 'Parts list', check: 'stock' });
+  await expect(page.locator('.drawer')).toContainText('LCSC');
+  await shot(page, '05-chat-and-parts');
+
+  // 5. The person asks to see DRC first: the drawer switches; a finding can go to the agent.
+  heard = listen();
+  await page.getByRole('button', { name: 'Check DRC first' }).click();
+  got = await heard;
+  after = got.seq;
+  await page.getByRole('tab', { name: /DRC/ }).click();
+  await expect(page.getByRole('tab', { name: /DRC/ })).toHaveAttribute('aria-selected', 'true');
+  await shot(page, '06-drc-details');
+
+  // 6. Parts and export.
+  await page.getByRole('tab', { name: /Stock/ }).click();
+  const exportBtn = page.locator('.drawer').getByRole('button', { name: /^Export (for JLCPCB|with)/ });
+  await exportBtn.click();
+  await expect(page.locator('.drawer')).toContainText('.zip', { timeout: 90_000 });
+  await expect(page.getByRole('link', { name: 'Download' })).toBeVisible();
+  await shot(page, '07-exported-for-jlcpcb');
+  await page.keyboard.press('Escape');
+
+  // 7. Split view: schematic beside the layout, pins stay on the board.
+  await page.getByRole('tab', { name: 'Split' }).click();
+  await page.waitForTimeout(2500);
+  await shot(page, '08-split-with-schematic');
+  stop = true;
+});

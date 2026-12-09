@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useReducer } from 'react';
 import { api, connect } from './api';
-import type { Board, Change, EvidenceView, Mode, Selection, StreamEvent, StudioSnapshot } from './types';
+import type { Anchor, Board, Change, EvidenceView, Mode, Selection, StreamEvent, StudioSnapshot, Thread } from './types';
 
-export interface Focus { note: string; ref?: string; x_mm?: number; y_mm?: number; at_ms: number }
+export interface Focus { note: string; ref?: string; x_mm?: number; y_mm?: number; check?: string; item?: number; at_ms: number }
+/** The open results drawer: a check, and optionally one finding in it. */
+export type Drawer = { check: string; item?: number } | null;
 export interface State {
   loaded: boolean;
   connected: boolean;
@@ -17,6 +19,13 @@ export interface State {
   focus: Focus | null;
   selection: Selection;
   layer: string; // a layer name, or 'all'
+  threads: Thread[];
+  listening: boolean;
+  drawer: Drawer;
+  openThread: string | null;
+  commentMode: boolean;
+  /** A new comment being written, before it is sent. */
+  draft: { anchor: Anchor } | null;
 }
 export type Action =
   | { type: 'loaded'; state: StudioSnapshot }
@@ -24,11 +33,16 @@ export type Action =
   | { type: 'connected'; connected: boolean }
   | { type: 'error'; error: string | null }
   | { type: 'select'; selection: Selection }
-  | { type: 'layer'; layer: string };
+  | { type: 'layer'; layer: string }
+  | { type: 'drawer'; drawer: Drawer }
+  | { type: 'openThread'; id: string | null }
+  | { type: 'commentMode'; on: boolean }
+  | { type: 'draft'; draft: { anchor: Anchor } | null };
 
 export const initial: State = {
   loaded: false, connected: false, error: null, project: null, mode: 'watch', board: null, prevBoard: null,
   history: [], outside: null, evidence: [], focus: null, selection: null, layer: 'all',
+  threads: [], listening: false, drawer: null, openThread: null, commentMode: false, draft: null,
 };
 
 function upsert(history: Change[], c: Change): Change[] {
@@ -42,9 +56,13 @@ function upsert(history: Change[], c: Change): Change[] {
 export function reduce(s: State, a: Action): State {
   switch (a.type) {
     case 'loaded': {
-      const { project, mode, board, history, outside, evidence } = a.state;
-      return { ...s, loaded: true, project, mode, board, prevBoard: s.board, history, outside, evidence };
+      const { project, mode, board, history, outside, evidence, threads, listening } = a.state;
+      return { ...s, loaded: true, project, mode, board, prevBoard: s.board, history, outside, evidence, threads: threads ?? [], listening: !!listening };
     }
+    case 'drawer': return { ...s, drawer: a.drawer };
+    case 'openThread': return { ...s, openThread: a.id, draft: null, commentMode: false };
+    case 'commentMode': return { ...s, commentMode: a.on, openThread: null, draft: a.on ? s.draft : null };
+    case 'draft': return { ...s, draft: a.draft, commentMode: false, openThread: null };
     case 'connected': return { ...s, connected: a.connected };
     case 'error': return { ...s, error: a.error };
     case 'select': return { ...s, selection: a.selection };
@@ -60,7 +78,17 @@ export function reduce(s: State, a: Action): State {
         case 'mode': return { ...s, mode: e.mode };
         case 'focus': {
           const { type: _t, ...f } = e;
-          return { ...s, focus: { ...f, at_ms: a.now_ms ?? Date.now() } };
+          const drawer = f.check ? { check: f.check, ...(f.item !== undefined ? { item: f.item } : {}) } : s.drawer;
+          return { ...s, focus: { ...f, at_ms: a.now_ms ?? Date.now() }, drawer };
+        }
+        case 'listening': return { ...s, listening: e.listening };
+        case 'thread': {
+          const i = s.threads.findIndex((t) => t.id === e.thread.id);
+          const threads = [...s.threads];
+          if (i < 0) threads.push(e.thread);
+          // An HTTP reply can arrive after a newer stream event; never go back in time.
+          else if (e.thread.messages.length >= threads[i]!.messages.length) threads[i] = e.thread;
+          return { ...s, threads };
         }
         case 'evidence': {
           const i = s.evidence.findIndex((x) => x.check === e.evidence.check);
@@ -99,6 +127,24 @@ export function useStudio() {
     setLock: (ref: string, locked: boolean) => guard(api.ops({ kind: 'person' }, [{ kind: 'set_lock', ref, locked }], `${locked ? 'Lock' : 'Unlock'} ${ref}`)),
     runChecks: () => guard(api.runChecks()),
     dismissError: () => dispatch({ type: 'error', error: null }),
+    setDrawer: (drawer: Drawer) => dispatch({ type: 'drawer', drawer }),
+    openThread: (id: string | null) => dispatch({ type: 'openThread', id }),
+    setCommentMode: (on: boolean) => dispatch({ type: 'commentMode', on }),
+    startDraft: (anchor: Anchor) => dispatch({ type: 'draft', draft: { anchor } }),
+    cancelDraft: () => dispatch({ type: 'draft', draft: null }),
+    /** Starts a thread (or continues the general one when anchor is null and one is open). */
+    comment: async (anchor: Anchor, text: string): Promise<void> => {
+      try {
+        const general = anchor === null ? state.threads.find((t) => t.anchor === null && !t.resolved) : undefined;
+        const t = general ? await api.say(general.id, text) : await api.comment(anchor, text);
+        dispatch({ type: 'event', event: { type: 'thread', thread: t } });
+        if (anchor !== null) dispatch({ type: 'openThread', id: t.id });
+        dispatch({ type: 'error', error: null });
+      } catch (e) { dispatch({ type: 'error', error: (e as Error).message }); }
+    },
+    say: (thread: string, text: string) => guard(api.say(thread, text)),
+    act: (thread: string, message: string, index: number) => guard(api.act(thread, message, index)),
+    resolve: (thread: string, resolved: boolean) => guard(api.resolve(thread, resolved)),
   };
 }
 export type Studio = ReturnType<typeof useStudio>;

@@ -1,6 +1,6 @@
-import { useEffect, useRef } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import type { Focus } from '../store';
-import type { Board, Change, Selection } from '../types';
+import type { Anchor, Board, Change, Pt, Selection } from '../types';
 import { hitTest } from './hit';
 import { layerLabel, layerOrder } from './layers';
 import { BoardScene } from './scene';
@@ -13,9 +13,20 @@ interface Props {
   focus: Focus | null;
   onSelect: (s: Selection) => void;
   onLayer: (layer: string) => void;
+  /** In comment mode a click places a comment instead of selecting. */
+  commentMode?: boolean;
+  onPlace?: (anchor: Anchor) => void;
+  onCommentMode?: (on: boolean) => void;
+  /** Rendered over the board, re-rendered whenever the view moves; `at` maps board mm to pixels in this view. */
+  overlay?: (at: (p: Pt) => Pt) => ReactNode;
+  /** Centre the view here (a new object each time). */
+  goTo?: { x_mm: number; y_mm: number } | null;
 }
 
-export function BoardView({ board, layer, selection, proposals, focus, onSelect, onLayer }: Props) {
+export function BoardView({ board, layer, selection, proposals, focus, onSelect, onLayer, commentMode = false, onPlace, onCommentMode, overlay, goTo }: Props) {
+  const [, setViewTick] = useState(0);
+  const mode = useRef({ commentMode, onPlace });
+  mode.current = { commentMode, onPlace };
   const host = useRef<HTMLDivElement>(null);
   const scene = useRef<BoardScene | null>(null);
   const latest = useRef({ board, layer, selection, proposals, focus });
@@ -24,6 +35,7 @@ export function BoardView({ board, layer, selection, proposals, focus, onSelect,
   useEffect(() => {
     const s = new BoardScene();
     scene.current = s;
+    s.onViewChange = () => setViewTick((n) => n + 1);
     void s.init(host.current!).then(() => {
       const l = latest.current;
       if (l.board) s.setBoard(l.board);
@@ -46,6 +58,7 @@ export function BoardView({ board, layer, selection, proposals, focus, onSelect,
     host.current?.setAttribute('data-ghosts', String(proposals.length)); // for tests and assistive tooling
   }, [proposals]);
   useEffect(() => { scene.current?.setFocus(focus); }, [focus]);
+  useEffect(() => { if (goTo) scene.current?.centerOn(goTo.x_mm, goTo.y_mm); }, [goTo]);
 
   useEffect(() => {
     const el = host.current!;
@@ -74,7 +87,11 @@ export function BoardView({ board, layer, selection, proposals, focus, onSelect,
       if (drag && !drag.moved && scene.current && latest.current.board) {
         const [x, y] = local(e);
         const [bx, by] = scene.current.toBoard(x, y);
-        onSelectRef.current(hitTest(latest.current.board, bx, by, latest.current.layer));
+        const hit = hitTest(latest.current.board, bx, by, latest.current.layer);
+        if (mode.current.commentMode && mode.current.onPlace) {
+          // Anchor to the part under the click, otherwise to the spot.
+          mode.current.onPlace(hit?.kind === 'part' ? { ref: hit.ref } : { x_mm: Math.round(bx * 100) / 100, y_mm: Math.round(by * 100) / 100 });
+        } else onSelectRef.current(hit);
       }
       drag = null;
     };
@@ -90,7 +107,8 @@ export function BoardView({ board, layer, selection, proposals, focus, onSelect,
   const order = board ? layerOrder(board) : [];
   return (
     <div className="board-wrap">
-      <div ref={host} className="board-canvas" role="img" aria-label="Board layout" />
+      <div ref={host} className={`board-canvas${commentMode ? ' commenting' : ''}`} role="img" aria-label="Board layout" />
+      {overlay && scene.current ? <div className="board-overlay">{overlay((p) => scene.current!.toScreen(p))}</div> : null}
       <nav className="layer-rail" aria-label="Layers">
         {['all', ...order].map((l) => (
           <button key={l} className={l === layer ? 'on' : ''} aria-pressed={l === layer} onClick={() => onLayer(l)}>
@@ -99,6 +117,8 @@ export function BoardView({ board, layer, selection, proposals, focus, onSelect,
         ))}
         <span className="dim keys mono">[ ] 0</span>
       </nav>
+      <button className={`tb comment-btn${commentMode ? ' solid' : ''}`} aria-pressed={commentMode} title="Comment on the board (C)"
+        onClick={() => onCommentMode?.(!commentMode)}>{commentMode ? 'Click to place · Esc' : 'Comment'}</button>
       <button className="tb fit" onClick={() => scene.current?.fit()}>Fit</button>
     </div>
   );

@@ -123,6 +123,17 @@ export class BoardScene {
     this.viewChanged();
   }
 
+  /** Bring a board point to the middle of the view, zooming in to at least `minScale` px/mm. */
+  centerOn(x_mm: number, y_mm: number, minScale = 12): void {
+    if (!this.ready) return;
+    this.userMoved = true;
+    const s = Math.max(this.world.scale.x, minScale);
+    const { width, height } = this.app.screen;
+    this.world.scale.set(s);
+    this.world.position.set(width / 2 - x_mm * s, height / 2 - y_mm * s);
+    this.viewChanged();
+  }
+
   panBy(dx: number, dy: number): void {
     this.userMoved = true;
     this.world.position.set(this.world.x + dx, this.world.y + dy);

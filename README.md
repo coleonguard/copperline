@@ -26,8 +26,22 @@ so history is ordinary git.
   - The agent's track edits apply directly in Watch mode, unless you took over or they touch a part
     you locked.
   - Edits made to the files outside the studio (in KiCad, say) pause the studio until you adopt them.
+- Comments on the board, Figma style: press `C` (or Comment), click a part or a spot, type. A pin marks
+  it. The agent answers in the same thread and can attach up to three short buttons. A button is either
+  a proposed change (pressing it applies that one and withdraws the others) or a quick reply.
+- One Activity column on the left holds history and the general chat with the agent. Type in
+  "Message the agent" at its foot. It says whether an agent is listening.
+- The results strip at the bottom opens into a drawer: ERC/DRC findings (go to the part, or "Ask agent"),
+  SPICE and power tables, and the parts list with JLCPCB stock. The agent can open it too.
+- **Export for JLCPCB** (from the Stock tab) writes `copperline/out/<board>-<commit>.zip`: Gerbers,
+  drill, `bom.csv`, `cpl.csv`, `not-assembled.csv` and a manifest with the commit and check results.
+  It refuses while outside edits are pending and asks before exporting with failing checks.
+  **Refresh stock** queries JLCPCB's public parts endpoint (0.8 s between parts) and updates the snapshot.
+  Copperline never uploads or orders.
 - An MCP server with these tools: `board_summary`, `get_part`, `get_evidence`, `get_history`,
-  `move_part`, `delete_track`, `add_track`, `run_checks`, `set_focus`.
+  `move_part`, `delete_track`, `add_track`, `run_checks`, `set_focus`, `get_threads`,
+  `wait_for_activity`, `reply`, `comment`, `resolve_thread`, `export_fab`, `refresh_stock`.
+  Tell your agent "work with me in Copperline" and it loops on `wait_for_activity`.
 
 ## Run it
 
@@ -68,17 +82,19 @@ pnpm test && pnpm typecheck && python3 -m unittest discover workers/tests && pnp
 
 The end-to-end test serves a temporary copy of `fixtures/TL-SN-002` (a real two-layer board from
 Talos), has an agent propose moving U6, accepts it in the UI, and checks the git commit and the DRC
-result that follows.
+result that follows. `e2e/playthrough.spec.ts` walks through comments, agent buttons, chat, the
+results drawer and the JLCPCB export, and saves the screenshots in `docs/design/milestone-1.5/`.
 
 ## What is simulated or not yet real
 
 - SPICE, power and stock results come from the models vendored from Talos in `workers/talos/`. They
   are simulations with stated assumptions, not bench measurements; a check that needs the bench says
   `needs bench`.
-- The stock check reads a saved JLCPCB stock snapshot (`sourcing/jlc-stock.json`); it does not query
-  JLCPCB live.
-- No autorouter, placement search or ratsnest yet. No 3D view (the tab is a placeholder for
-  milestone 2). Phases other than Layout are labels only.
+- The stock check reads a saved JLCPCB stock snapshot (`sourcing/jlc-stock.json`) until you press
+  Refresh stock. The live endpoint is JLCPCB's public website API, not a documented one; it may change.
+- Placement rotations in `cpl.csv` are KiCad's. Check every part in JLCPCB's placement preview.
+- The export has not been sent through a real JLCPCB order yet.
+- No autorouter, placement search, ratsnest or 3D view yet.
 - macOS is the only platform tried so far.
 
 ## Licence

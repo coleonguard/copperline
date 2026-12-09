@@ -1,11 +1,11 @@
 export type { Board, Footprint, Layer, Pad, Pt, Track, Via, Zone } from '@copperline/kicad-format';
-export type { Author, Change, EngineEvent, Mode, Op } from '@copperline/engine';
-export type { EvidenceItem, EvidenceView, Metric, Verdict } from '@copperline/checks';
+export type { Action as ThreadAction, Anchor, Author, Change, EngineEvent, Message, Mode, Op, Thread } from '@copperline/engine';
+export type { EvidenceItem, EvidenceView, Metric, Table, Verdict } from '@copperline/checks';
 import type { Board } from '@copperline/kicad-format';
-import type { Change, EngineEvent, Mode } from '@copperline/engine';
+import type { Change, EngineEvent, Mode, Thread } from '@copperline/engine';
 import type { EvidenceView } from '@copperline/checks';
 
-export type StreamEvent = EngineEvent | { type: 'evidence'; evidence: EvidenceView };
+export type StreamEvent = EngineEvent | { type: 'evidence'; evidence: EvidenceView } | { type: 'listening'; listening: boolean };
 export type Selection = { kind: 'part'; ref: string } | { kind: 'net'; name: string } | { kind: 'track'; uuid: string } | null;
 export interface StudioSnapshot {
   project: { name: string; dir: string };
@@ -14,4 +14,7 @@ export interface StudioSnapshot {
   history: Change[];
   outside: Change | null;
   evidence: EvidenceView[];
+  threads: Thread[];
+  listening: boolean;
 }
+export interface FabExport { zip: string; files: string[]; parts_placed: number; not_assembled: number; download: string }

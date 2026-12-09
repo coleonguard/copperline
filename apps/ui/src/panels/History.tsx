@@ -1,6 +1,8 @@
 import { AnimatePresence, motion } from 'motion/react';
-import { ago, authorLine, authorTag, describeOp } from '../describe';
-import type { Board, Change } from '../types';
+import { ago, authorLine, authorTag, describeOp, timeline } from '../describe';
+import { anchorLabel } from '../threads/anchor';
+import { Composer, Messages } from '../threads/ThreadCard';
+import type { Board, Change, Thread } from '../types';
 
 interface Props {
   history: Change[];
@@ -11,15 +13,22 @@ interface Props {
   onReject: (id: string) => void;
   onDiff: (id: string) => void;
   onAdopt: () => void;
+  threads?: Thread[];
+  listening?: boolean;
+  onMessage?: (text: string) => void;
+  onOpenThread?: (id: string) => void;
+  onAct?: (thread: string, message: string, index: number) => void;
+  agentName?: string | null;
 }
 const ease = [0.2, 0.8, 0.2, 1] as const;
 
-export function History({ history, outside, board = null, now_ms, onAccept, onReject, onDiff, onAdopt }: Props) {
-  const pending = history.filter((c) => c.state === 'proposed' || c.state === 'out_of_date');
-  const done = history.filter((c) => c.state === 'applied' || c.state === 'rejected');
+export function History({ history, outside, board = null, now_ms, onAccept, onReject, onDiff, onAdopt, threads = [], listening = false, onMessage, onOpenThread, onAct, agentName }: Props) {
+  // Choices offered in a thread are answered there, with its buttons.
+  const pending = history.filter((c) => (c.state === 'proposed' || c.state === 'out_of_date') && !c.thread);
+  const items = timeline(history, threads);
   return (
     <aside className="history" aria-label="History">
-      <div className="cap">History</div>
+      <div className="cap">Activity</div>
       <AnimatePresence initial={false}>
         {outside ? (
           <motion.div key="outside" className="card outside" initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.5, ease }}>
@@ -50,17 +59,50 @@ export function History({ history, outside, board = null, now_ms, onAccept, onRe
       </AnimatePresence>
       <ol className="timeline">
         <AnimatePresence initial={false}>
-          {done.map((c) => (
-            <motion.li key={c.id} layout initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5, ease }} className={c.state === 'rejected' ? 'rejected' : ''}>
-              <span className="dim mono">{ago(c.created_ms, now_ms)}</span>
-              <span>{c.summary}</span>
-              <span />
-              <span className="dim">{c.state === 'rejected' ? `Rejected${c.reason ? `: ${c.reason}` : ''} · ` : ''}{authorLine(c.author)}{c.commit ? ` · ${c.commit.slice(0, 7)}` : ''}</span>
-            </motion.li>
-          ))}
+          {items.map((it) => {
+            if (it.kind === 'change') {
+              const c = it.change;
+              return (
+                <motion.li key={c.id} layout initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5, ease }} className={c.state === 'rejected' ? 'rejected' : ''}>
+                  <span className="dim mono">{ago(c.created_ms, now_ms)}</span>
+                  <span>{c.summary}</span>
+                  <span />
+                  <span className="dim">{c.state === 'rejected' ? `Rejected${c.reason ? `: ${c.reason}` : ''} · ` : ''}{authorLine(c.author)}{c.commit ? ` · ${c.commit.slice(0, 7)}` : ''}</span>
+                </motion.li>
+              );
+            }
+            if (it.kind === 'message') {
+              const m = it.message;
+              return (
+                <motion.li key={`${it.thread.id}-${m.id}`} layout initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5, ease }} className="msg">
+                  <span className="dim mono">{ago(m.at_ms, now_ms)}</span>
+                  <Messages thread={{ ...it.thread, messages: [m] }} onAct={onAct ?? (() => undefined)} />
+                </motion.li>
+              );
+            }
+            const t = it.thread;
+            const last = t.messages.at(-1)!;
+            return (
+              <motion.li key={t.id} layout initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5, ease }} className={`thread-row${t.resolved ? ' resolved' : ''}`}>
+                <span className="dim mono">{ago(it.at_ms, now_ms)}</span>
+                <button className="thread-link" onClick={() => onOpenThread?.(t.id)}>
+                  <span className="pin-dot" aria-hidden />{anchorLabel(t.anchor, board)}
+                </button>
+                <span />
+                <span className="mut clamp">{last.author.kind === 'agent' ? `${last.author.name}: ` : ''}{last.text || last.actions.map((a) => a.label).join(' · ')}</span>
+              </motion.li>
+            );
+          })}
         </AnimatePresence>
-        {done.length === 0 && pending.length === 0 && !outside ? <li className="empty dim"><span /><span>No changes yet. Edits by you or the agent appear here.</span></li> : null}
+        {items.length === 0 && pending.length === 0 && !outside ? <li className="empty dim"><span /><span>Nothing yet. Changes and conversations with the agent appear here.</span></li> : null}
       </ol>
+      {onMessage ? (
+        <div className="compose">
+          <Composer placeholder="Message the agent" onSend={onMessage} />
+          <span className="dim small">{listening ? `${agentName ?? 'The agent'} is listening · C to comment on the board`
+            : 'No agent is listening. Ask yours to work with you in Copperline.'}</span>
+        </div>
+      ) : null}
     </aside>
   );
 }
