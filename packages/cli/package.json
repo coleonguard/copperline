@@ -19,7 +19,8 @@
     "@copperline/server": "workspace:*",
     "@copperline/checks": "workspace:*",
     "@copperline/mcp": "workspace:*",
-    "@copperline/agent-api": "workspace:*"
+    "@copperline/agent-api": "workspace:*",
+    "@copperline/kicad-format": "workspace:*"
   },
   "devDependencies": {},
   "bin": {

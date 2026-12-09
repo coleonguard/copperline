@@ -105,6 +105,9 @@ importers:
       '@copperline/checks':
         specifier: workspace:*
         version: link:../checks
+      '@copperline/kicad-format':
+        specifier: workspace:*
+        version: link:../kicad-format
       '@copperline/mcp':
         specifier: workspace:*
         version: link:../mcp
