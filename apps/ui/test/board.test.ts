@@ -30,6 +30,20 @@ describe('layers', () => {
 });
 
 describe('hitTest', () => {
+  // A lone 2 × 0.5 mm pad, so nothing else on the board answers the click.
+  const padBoard = (rot_deg: number) => ({ ...board, tracks: [], footprints: [{ ...u6, ref: 'P1', courtyard: [], x_mm: 10, y_mm: 10, rot_deg,
+    pads: [{ ...u6.pads[0]!, layers: ['F.Cu'], x_mm: 10, y_mm: 10, w_mm: 2, h_mm: 0.5, rot_deg }] }] });
+  it('hits a pad only inside its own rectangle', () => {
+    expect(hitTest(padBoard(0), 10.9, 10, 'all')).toEqual({ kind: 'part', ref: 'P1' });
+    expect(hitTest(padBoard(0), 10, 10.8, 'all')).toBeNull();
+  });
+  it('turns the pad rectangle with the pad', () => {
+    expect(hitTest(padBoard(90), 10, 10.9, 'all')).toEqual({ kind: 'part', ref: 'P1' });
+    expect(hitTest(padBoard(90), 10.8, 10, 'all')).toBeNull();
+    expect(hitTest(padBoard(45), 10.6, 9.4, 'all')).toEqual({ kind: 'part', ref: 'P1' });
+    expect(hitTest(padBoard(45), 10.6, 10.6, 'all')).toBeNull();
+  });
+
   it('finds U6 at its centre', () => {
     expect(hitTest(board, u6.x_mm, u6.y_mm, 'all')).toEqual({ kind: 'part', ref: 'U6' });
   });

@@ -18,6 +18,7 @@ function segDist(px: number, py: number, x1: number, y1: number, x2: number, y2:
   return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
 }
 
+const DEG = Math.PI / 180;
 const area = (poly: Pt[]): number => Math.abs(poly.reduce((s, [x, y], i) => { const [x2, y2] = poly[(i + 1) % poly.length]!; return s + x * y2 - x2 * y; }, 0)) / 2;
 const onLayer = (layers: string[], layer: string): boolean => layer === 'all' || layers.includes(layer) || layers.includes('*.Cu');
 
@@ -26,7 +27,12 @@ export function hitTest(board: Board, x: number, y: number, layer: string): Sele
   for (const f of board.footprints) {
     for (const p of f.pads) {
       if (!onLayer(p.layers, layer)) continue;
-      if (Math.abs(p.x_mm - x) <= Math.max(p.w_mm, p.h_mm) / 2 && Math.abs(p.y_mm - y) <= Math.max(p.w_mm, p.h_mm) / 2) return { kind: 'part', ref: f.ref };
+      // Into the pad's own frame: undo KiCad's rotation (counter-clockwise on screen, y down).
+      const c = Math.cos(p.rot_deg * DEG);
+      const sn = Math.sin(p.rot_deg * DEG);
+      const dx = x - p.x_mm;
+      const dy = y - p.y_mm;
+      if (Math.abs(dx * c - dy * sn) <= p.w_mm / 2 && Math.abs(dx * sn + dy * c) <= p.h_mm / 2) return { kind: 'part', ref: f.ref };
     }
   }
   let best: { uuid: string; d: number } | undefined;

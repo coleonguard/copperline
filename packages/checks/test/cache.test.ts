@@ -1,4 +1,5 @@
-import { appendFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { EvidenceStore, hashInputs } from '../src/cache.js';
@@ -18,6 +19,16 @@ describe('hashInputs', () => {
     expect(await hashInputs(dir, files)).toBe(a);
     appendFileSync(join(dir, 'TL-SN-002.kicad_pcb'), '\n');
     expect(await hashInputs(dir, files)).not.toBe(a);
+  });
+
+  it('gives the same hash when the worker files sit in a moved checkout', async () => {
+    const dir = tempCopy();
+    const worker = (root: string) => { mkdirSync(join(root, 'workers'), { recursive: true }); const f = join(root, 'workers', 'power.py'); writeFileSync(f, 'print(1)\n'); return f; };
+    const a = worker(mkdtempSync(join(tmpdir(), 'checkout-a-')));
+    const b = worker(mkdtempSync(join(tmpdir(), 'checkout-b-')));
+    expect(await hashInputs(dir, ['TL-SN-002.kicad_pcb', a])).toBe(await hashInputs(dir, ['TL-SN-002.kicad_pcb', b]));
+    appendFileSync(b, '# changed\n');
+    expect(await hashInputs(dir, ['TL-SN-002.kicad_pcb', a])).not.toBe(await hashInputs(dir, ['TL-SN-002.kicad_pcb', b]));
   });
 });
 
