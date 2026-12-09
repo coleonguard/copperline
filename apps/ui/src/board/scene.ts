@@ -3,7 +3,7 @@ import { Application, Container, Graphics, Sprite, Text, Texture } from 'pixi.js
 import type { Board, Change, Field, Footprint, Pt, Selection, Track } from '../types';
 import { diffBoards, GLIDE, SETTLE } from './animate';
 import { layerOrder, layerStyle, layerTint } from './layers';
-import { contour, fieldShade } from '../viz/contour';
+import { contour, fieldColor } from '../viz/contour';
 import { fieldLayer, type Marks, NO_MARKS } from '../viz/marks';
 
 const deg = Math.PI / 180;
@@ -324,8 +324,8 @@ export class BoardScene {
     const img = ctx.createImageData(f.cols, f.rows);
     vals.forEach((v, i) => {
       if (v === null) return;
-      const t = fieldShade(f, v);
-      img.data.set([236, 236, 236, Math.round(255 * (0.04 + 0.7 * t ** 1.4))], i * 4);
+      const [r, g, b, a] = fieldColor(f, v);
+      img.data.set([r, g, b, Math.round(255 * a)], i * 4);
     });
     ctx.putImageData(img, 0, 0);
     const tex = Texture.from(canvas);

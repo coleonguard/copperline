@@ -50,3 +50,21 @@ export function fieldShade(f: Field, v: number): number {
   return f.max > f.min ? Math.min(1, Math.max(0, (v - f.min) / (f.max - f.min))) : 0;
 }
 
+
+const SLATE = [128, 152, 172];
+const NEUTRAL = [236, 236, 236];
+const WARM = [222, 118, 104];
+
+/**
+ * RGBA for one map value, as drawn on the board and in the legend. Strength is the alpha (as before); heat adds a
+ * quiet hue on top: slate where it's cool, neutral in the middle, a muted warm red at the hottest spots. Going
+ * through neutral keeps the blend from ever passing through purple. Magnetic maps stay white.
+ */
+export function fieldColor(f: Field, v: number): [number, number, number, number] {
+  const t = fieldShade(f, v);
+  const a = 0.04 + 0.7 * t ** 1.4;
+  if (f.kind !== 'temperature') return [NEUTRAL[0]!, NEUTRAL[1]!, NEUTRAL[2]!, a];
+  const [from, to, u] = t < 0.5 ? [SLATE, NEUTRAL, t / 0.5] : [NEUTRAL, WARM, (t - 0.5) / 0.5];
+  const mix = (k: number) => Math.round(from[k]! + (to[k]! - from[k]!) * u);
+  return [mix(0), mix(1), mix(2), a];
+}

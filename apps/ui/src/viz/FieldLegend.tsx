@@ -1,5 +1,5 @@
 import type { Field } from '../types';
-import { fieldShade } from './contour';
+import { fieldColor, fieldShade } from './contour';
 import { fmtSi } from './format';
 
 /** The map's scale as it is shaded on the board, with its contour levels marked. */
@@ -9,7 +9,8 @@ export function FieldLegend({ f }: { f: Field }) {
   const stops = Array.from({ length: 11 }, (_, i) => {
     const t = i / 10;
     const v = f.kind === 'magnetic' ? lo * (hi / lo) ** t : lo + (hi - lo) * t;
-    return `rgba(236,236,236,${(0.04 + 0.7 * fieldShade(f, v) ** 1.4).toFixed(3)}) ${i * 10}%`;
+    const [r, g, b, a] = fieldColor(f, v);
+    return `rgba(${r},${g},${b},${a.toFixed(3)}) ${i * 10}%`;
   });
   const pos = (v: number) => `${Math.min(100, Math.max(0, fieldShade(f, v) * 100))}%`;
   return (

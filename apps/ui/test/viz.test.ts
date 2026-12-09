@@ -129,3 +129,28 @@ describe('strip headlines for the physics checks', () => {
       .toEqual({ value: '6.4', unit: 'mm door gap closes' });
   });
 });
+
+describe('fieldColor', () => {
+  const base = { unit: '°C', x0_mm: 0, y0_mm: 0, cell_mm: 1, rows: 1, cols: 1, layers: [], min: 25, max: 45, levels: [], note: '' };
+  it('tints heat subtly: cool slate at ambient, a muted warm red at the hottest spot, never purple', async () => {
+    const { fieldColor } = await import('../src/viz/contour');
+    const f = { ...base, kind: 'temperature' } as never;
+    const [r0, , b0, a0] = fieldColor(f, 25);
+    const [r1, g1, b1, a1] = fieldColor(f, 45);
+    expect(b0).toBeGreaterThan(r0);
+    expect(r1).toBeGreaterThan(b1 + 60);
+    expect(a0).toBeLessThan(0.1);
+    expect(a1).toBeLessThanOrEqual(0.75);
+    // No step on the way is purple: red and blue never both stand above green by much.
+    for (let v = 25; v <= 45; v += 1) {
+      const [r, g, b] = fieldColor(f, v);
+      expect(r - g > 25 && b - g > 25).toBe(false);
+    }
+    expect(g1).toBeLessThan(r1);
+  });
+  it('keeps the magnetic map white', async () => {
+    const { fieldColor } = await import('../src/viz/contour');
+    const [r, g, b] = fieldColor({ ...base, kind: 'magnetic', unit: 'mT', levels: [{ value: 20, label: '' }] } as never, 10);
+    expect([r, g, b]).toEqual([236, 236, 236]);
+  });
+});
