@@ -84,6 +84,10 @@ def main() -> int:
     age = (datetime.date.today() - datetime.date.fromisoformat(snap["checked"])).days
     if age > STALE_DAYS:
         items.append({"severity": "warning", "message": f"stock snapshot is {age} days old; refresh before ordering"})
+    all_rows = (sorted(rows, key=lambda x: natural(x[1].split(",")[0]))
+                + [[code, ",".join(refs), v, f, "", "", "", label] for (code, v, f, label), refs in sorted(other.items(), key=lambda kv: natural(kv[1][0]))])
+    table = {**common.table(["LCSC", "Parts", "Value", "Footprint", "Library", "Stock", "Need", "Status"], all_rows),
+             "refs": [[x for x in row[1].split(",") if x] for row in all_rows]}
     extended = sum(1 for c in need if snap["parts"].get(c, {}).get("library") == "extended")
     errors = sum(1 for i in items if i["severity"] == "error")
     return common.emit("pass" if errors == 0 else "fail", {
@@ -91,10 +95,7 @@ def main() -> int:
         "distinct_parts": common.metric(len(need), "", "lower"),
         "extended_parts": common.metric(extended, "", "lower"),
     }, items, [f"JLCPCB stock snapshot of {snap['checked']} (offline); {qty} boards per run"],
-        table=common.table(["LCSC", "Parts", "Value", "Footprint", "Library", "Stock", "Need", "Status"],
-                           sorted(rows, key=lambda x: natural(x[1].split(",")[0]))
-                           + [[code, ",".join(refs), v, f, "", "", "", label] for (code, v, f, label), refs in sorted(other.items(), key=lambda kv: natural(kv[1][0]))]),
-        stock_checked=snap["checked"])
+        table=table, stock_checked=snap["checked"])
 
 
 if __name__ == "__main__":

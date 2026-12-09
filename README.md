@@ -42,6 +42,27 @@ so history is ordinary git.
   `move_part`, `delete_track`, `add_track`, `run_checks`, `set_focus`, `get_threads`,
   `wait_for_activity`, `reply`, `comment`, `resolve_thread`, `export_fab`, `refresh_stock`.
   Tell your agent "work with me in Copperline" and it loops on `wait_for_activity`.
+- Results as pictures. The strip shows a small picture per check: a stock bar, a tick per SPICE case,
+  a gauge against the power limit. The drawer shows:
+  - **SPICE**: the ngspice waveforms for each transient case (voltage and current panels, a shared time
+    axis, hover readout, and marks for the measured points, such as "2.7 V at 3.82 ms"). Arithmetic
+    benches have numbers, not waveforms, and show as numbers.
+  - **Power**: the sleep budget as a gauge and one bar per load, sorted, each tagged datasheet,
+    design or estimate.
+  - **Stock**: one segmented bar for the whole BOM, then the parts table.
+- Results on the board. The open check marks what it is about:
+  - DRC/ERC findings are rings;
+  - a SPICE case outlines its parts and lights its nets;
+  - power shades each part by its share of the sleep current and labels the biggest;
+  - stock outlines short parts.
+
+  Clicking a row moves the mark. Stale or unknown results draw nothing on the board. Parts and nets
+  are matched to results by name (reference, part number, net), never guessed from position.
+- **3D** on the view switch. `kicad-cli pcb export glb` builds the board with every part's model from
+  KiCad's bundled 3D library (about 5 s, cached by a hash of the board). Click a part to select it.
+  Parts whose footprint names no model, or a model KiCad doesn't ship, show as grey boxes the size of
+  their courtyard and are listed by name. On the fixture that is J9, SW4, SW5, U1, U9 and U10.
+  `GET /api/3d` gives the hash and that list; `GET /api/3d/<hash>.glb` serves the file.
 
 ## Run it
 
@@ -84,6 +105,8 @@ The end-to-end test serves a temporary copy of `fixtures/TL-SN-002` (a real two-
 Talos), has an agent propose moving U6, accepts it in the UI, and checks the git commit and the DRC
 result that follows. `e2e/playthrough.spec.ts` walks through comments, agent buttons, chat, the
 results drawer and the JLCPCB export, and saves the screenshots in `docs/design/milestone-1.5/`.
+`e2e/visuals.spec.ts` covers the result pictures, the marks on the board and the 3D view
+(`docs/design/milestone-1.6/`).
 
 ## What is simulated or not yet real
 
@@ -94,7 +117,10 @@ results drawer and the JLCPCB export, and saves the screenshots in `docs/design/
   Refresh stock. The live endpoint is JLCPCB's public website API, not a documented one; it may change.
 - Placement rotations in `cpl.csv` are KiCad's. Check every part in JLCPCB's placement preview.
 - The export has not been sent through a real JLCPCB order yet.
-- No autorouter, placement search, ratsnest or 3D view yet.
+- No autorouter, placement search or ratsnest yet.
+- The 3D view uses only KiCad's own library. Models from EasyEDA/LCSC for the six parts without one
+  are not fetched; that would be a download.
+- Board marks come from name matching. A result whose text names no part or net marks nothing.
 - macOS is the only platform tried so far.
 
 ## Licence

@@ -3,9 +3,10 @@ import { Application, Container, Graphics, Text } from 'pixi.js';
 import type { Board, Change, Footprint, Pt, Selection, Track } from '../types';
 import { diffBoards, GLIDE, SETTLE } from './animate';
 import { layerOrder, layerStyle, layerTint } from './layers';
+import { type Marks, NO_MARKS } from '../viz/marks';
 
 const deg = Math.PI / 180;
-const C = { board: 0x0c0d0f, edge: 0x2a2d31, body: 0x111316, bodyLine: 0x3a3e44, label: 0x9a9ea5, white: 0xececec, bad: 0xe5675f, via: 0x7d828a };
+const C = { warn: 0xd9b76e, board: 0x0c0d0f, edge: 0x2a2d31, body: 0x111316, bodyLine: 0x3a3e44, label: 0x9a9ea5, white: 0xececec, bad: 0xe5675f, via: 0x7d828a };
 
 /** Board point -> footprint-local point (inverse of KiCad's counter-clockwise rotation, y down). */
 function toLocal(f: Footprint, [x, y]: Pt): Pt {
@@ -19,6 +20,26 @@ function rectPoly(cx: number, cy: number, w: number, h: number, rot_deg: number)
   const c = Math.cos(rot_deg * deg);
   const s = Math.sin(rot_deg * deg);
   return ([[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]] as Pt[]).flatMap(([x, y]) => [cx + x * c + y * s, cy - x * s + y * c]);
+}
+/** Sutherland–Hodgman: a polygon clipped to an axis-aligned rectangle (marks stay on the board). */
+export function clipToRect(poly: Pt[], [x0, y0, x1, y1]: [number, number, number, number]): Pt[] {
+  const edges: [(p: Pt) => boolean, (a: Pt, b: Pt) => Pt][] = [
+    [(p) => p[0] >= x0, (a, b) => [x0, a[1] + ((b[1] - a[1]) * (x0 - a[0])) / (b[0] - a[0])]],
+    [(p) => p[0] <= x1, (a, b) => [x1, a[1] + ((b[1] - a[1]) * (x1 - a[0])) / (b[0] - a[0])]],
+    [(p) => p[1] >= y0, (a, b) => [a[0] + ((b[0] - a[0]) * (y0 - a[1])) / (b[1] - a[1]), y0]],
+    [(p) => p[1] <= y1, (a, b) => [a[0] + ((b[0] - a[0]) * (y1 - a[1])) / (b[1] - a[1]), y1]],
+  ];
+  let out = poly;
+  for (const [inside, cut] of edges) {
+    const src = out;
+    out = [];
+    src.forEach((cur, i) => {
+      const prev = src[(i + src.length - 1) % src.length]!;
+      if (inside(cur)) { if (!inside(prev)) out.push(cut(prev, cur)); out.push(cur); }
+      else if (inside(prev)) out.push(cut(prev, cur));
+    });
+  }
+  return out;
 }
 function lighten(c: number, k: number): number {
   const ch = (sh: number) => Math.round(((c >> sh) & 255) + (255 - ((c >> sh) & 255)) * k);
@@ -49,6 +70,9 @@ export class BoardScene {
   private highlight = new Graphics();
   private ghosts = new Graphics();
   private ghostLabels = new Container();
+  private markG = new Graphics();
+  private markLabels = new Container();
+  private marks: Marks = NO_MARKS;
   private focusMark = new Container();
   private focusRing = new Graphics();
   private focusText = new Text({ text: '', style: { fontFamily: 'JetBrains Mono', fontSize: 12, fill: C.white } });
@@ -164,6 +188,12 @@ export class BoardScene {
     this.drawGhosts();
   }
 
+  setMarks(marks: Marks): void {
+    this.marks = marks;
+    this.applyLayers();
+    this.drawMarks();
+  }
+
   setFocus(focus: FocusMark | null): void {
     this.focus = focus;
     if (!focus || !this.board) { this.focusAt = null; this.placeFocus(); return; }
@@ -181,7 +211,7 @@ export class BoardScene {
   // ---- building ------------------------------------------------------------------------------------
 
   private build(board: Board): void {
-    const keep = new Set<Container>([this.highlight, this.ghosts, this.ghostLabels]);
+    const keep = new Set<Container>([this.highlight, this.ghosts, this.ghostLabels, this.markG, this.markLabels]);
     this.world.removeChildren().forEach((c) => { if (!keep.has(c)) c.destroy({ children: true }); });
     this.copper.clear();
     this.fps.clear();
@@ -215,8 +245,9 @@ export class BoardScene {
     this.world.addChild(this.viaLayer);
     this.parts = new Container();
     for (const f of board.footprints) this.parts.addChild(this.buildFootprint(f));
-    this.world.addChild(this.parts, this.highlight, this.ghosts, this.ghostLabels);
+    this.world.addChild(this.parts, this.markG, this.markLabels, this.highlight, this.ghosts, this.ghostLabels);
     this.applyLayers();
+    this.drawMarks();
     this.drawHighlight();
     this.drawGhosts();
     if (!this.fitted) { this.fit(); this.fitted = true; }
@@ -260,9 +291,68 @@ export class BoardScene {
   }
 
   private applyLayers(): void {
-    for (const [name, c] of this.copper) c.alpha = layerStyle(name, this.layer).alpha;
+    // While results are drawn on the board, the copper steps back so they read.
+    const k = this.marks.parts.length || this.marks.nets.length ? 0.4 : 1;
+    for (const [name, c] of this.copper) c.alpha = layerStyle(name, this.layer).alpha * k;
     for (const v of this.fps.values()) for (const [name, g] of v.pads) g.alpha = layerStyle(name, this.layer).alpha;
-    this.viaLayer.alpha = this.layer === 'all' ? 1 : 0.6;
+    this.viaLayer.alpha = (this.layer === 'all' ? 1 : 0.6) * k;
+  }
+
+  private drawMarks(): void {
+    const g = this.markG.clear();
+    this.markLabels.removeChildren().forEach((c) => c.destroy());
+    const b = this.board;
+    if (!b) return;
+    const px = 1 / this.scale;
+    const bx = b.outline.flatMap((sg) => [sg.a[0], sg.b[0]]);
+    const by = b.outline.flatMap((sg) => [sg.a[1], sg.b[1]]);
+    const rect: [number, number, number, number] = bx.length ? [Math.min(...bx), Math.min(...by), Math.max(...bx), Math.max(...by)] : [-1e6, -1e6, 1e6, 1e6];
+    const outline = (ref: string): number[] | null => {
+      const f = b.footprints.find((x) => x.ref === ref);
+      if (!f) return null;
+      if (f.courtyard.length > 2) { const c = clipToRect(f.courtyard, rect); return c.length > 2 ? c.flat() : null; }
+      if (!f.pads.length) return null;
+      const xs = f.pads.flatMap((p) => [p.x_mm - p.w_mm / 2, p.x_mm + p.w_mm / 2]);
+      const ys = f.pads.flatMap((p) => [p.y_mm - p.h_mm / 2, p.y_mm + p.h_mm / 2]);
+      const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+      return [x0, y0, x1, y0, x1, y1, x0, y1];
+    };
+    for (const n of this.marks.nets) {
+      for (const t of b.tracks) if (t.net === n.name) g.moveTo(t.x1_mm, t.y1_mm).lineTo(t.x2_mm, t.y2_mm).stroke({ width: t.width_mm + 0.06, color: C.white, cap: 'round', alpha: 0.95 });
+      for (const f of b.footprints) for (const p of f.pads) if (p.net === n.name) g.poly(rectPoly(p.x_mm, p.y_mm, p.w_mm, p.h_mm, p.rot_deg)).fill({ color: C.white, alpha: 0.9 });
+      for (const v of b.vias) if (v.net === n.name) g.circle(v.x_mm, v.y_mm, v.size_mm / 2).fill({ color: C.white, alpha: 0.9 });
+      for (const z of b.zones) if (z.net === n.name && z.outline.length > 2) g.poly(z.outline.flat()).fill({ color: C.white, alpha: 0.1 });
+    }
+    const labels: { p: Marks['parts'][number]; poly: number[] }[] = [];
+    // Selected parts draw last, on top.
+    for (const p of [...this.marks.parts].sort((a, c) => Number(a.on) - Number(c.on))) {
+      const poly = outline(p.ref);
+      if (!poly) continue;
+      const color = p.tone === 'bad' ? C.bad : C.white;
+      const fill = p.tone === 'heat' ? 0.05 + 0.3 * p.weight : p.tone === 'bad' ? 0.14 : 0.08;
+      g.poly(poly).fill({ color, alpha: fill }).stroke({ width: (p.on ? 2.5 : 1.25) * px, color, alpha: p.on ? 1 : p.tone === 'heat' ? 0.35 + 0.6 * p.weight : 0.85 });
+      if (p.label && (p.on || p.weight >= 0.5)) labels.push({ p, poly });
+    }
+    // Labels: selected first, then the biggest; one per spot, so none sits on another.
+    const placed: Pt[] = [];
+    for (const { p, poly } of labels.sort((a, c) => Number(c.p.on) - Number(a.p.on) || c.p.weight - a.p.weight)) {
+      const xs = poly.filter((_, i) => i % 2 === 0);
+      const ys = poly.filter((_, i) => i % 2 === 1);
+      const at: Pt = [Math.max(...xs) + 4 * px, Math.min(...ys) - 2 * px];
+      if (placed.some(([x, y]) => Math.abs(x - at[0]) < 70 * px && Math.abs(y - at[1]) < 16 * px)) continue;
+      placed.push(at);
+      const t = new Text({ text: p.label!, style: { fontFamily: 'JetBrains Mono', fontSize: 48, fill: C.white } });
+      t.anchor.set(0, 1);
+      t.scale.set((p.on ? 12 : 10.5) * px / 48);
+      t.position.set(at[0], at[1]);
+      t.alpha = p.on ? 1 : 0.8;
+      this.markLabels.addChild(t);
+    }
+    for (const r of [...this.marks.rings].sort((a, c) => Number(a.on) - Number(c.on))) {
+      const color = r.tone === 'bad' ? C.bad : C.warn;
+      g.circle(r.x_mm, r.y_mm, (r.on ? 11 : 6) * px).stroke({ width: (r.on ? 2.5 : 1.5) * px, color, alpha: r.on ? 1 : 0.8 });
+      if (r.on) g.circle(r.x_mm, r.y_mm, 2.5 * px).fill({ color });
+    }
   }
 
   private drawHighlight(): void {
@@ -333,6 +423,7 @@ export class BoardScene {
 
   private viewChanged(): void {
     this.placeFocus();
+    this.drawMarks();
     this.drawGhosts();
     this.drawHighlight();
     this.onViewChange();

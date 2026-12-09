@@ -1,6 +1,6 @@
 export type { Board, Footprint, Layer, Pad, Pt, Track, Via, Zone } from '@copperline/kicad-format';
 export type { Action as ThreadAction, Anchor, Author, Change, EngineEvent, Message, Mode, Op, Thread } from '@copperline/engine';
-export type { EvidenceItem, EvidenceView, Metric, Table, Verdict } from '@copperline/checks';
+export type { Chart, ChartPanel, EvidenceItem, EvidenceView, Metric, Table, Verdict } from '@copperline/checks';
 import type { Board } from '@copperline/kicad-format';
 import type { Change, EngineEvent, Mode, Thread } from '@copperline/engine';
 import type { EvidenceView } from '@copperline/checks';
@@ -18,3 +18,4 @@ export interface StudioSnapshot {
   listening: boolean;
 }
 export interface FabExport { zip: string; files: string[]; parts_placed: number; not_assembled: number; download: string }
+export interface Board3dInfo { hash: string; models: number; missing: string[]; url: string }

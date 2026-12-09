@@ -1,5 +1,5 @@
 import { AnimatePresence } from 'motion/react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api';
 import { BoardView } from './board/BoardView';
 import { layerOrder, nextLayer } from './board/layers';
@@ -15,8 +15,12 @@ import { anchorLabel, anchorPoint } from './threads/anchor';
 import { cardPlace, Pins } from './threads/Pins';
 import { DraftCard, ThreadCard } from './threads/ThreadCard';
 import type { Anchor, EvidenceItem, FabExport } from './types';
+import { marksFor } from './viz/marks';
 
-type View = 'layout' | 'schematic' | 'split';
+type View = 'layout' | 'schematic' | 'split' | '3d';
+const VIEWS: [View, string][] = [['layout', 'Layout'], ['schematic', 'Schematic'], ['split', 'Split'], ['3d', '3D']];
+// three.js loads only when the 3D view opens.
+const View3D = lazy(() => import('./three/View3D'));
 
 export function App() {
   const studio = useStudio();
@@ -37,6 +41,7 @@ export function App() {
     const a = [...s.threads.flatMap((t) => t.messages.map((m) => m.author)), ...s.history.map((c) => c.author)].find((x) => x.kind === 'agent');
     return a?.kind === 'agent' ? a.name : null;
   }, [s.threads, s.history]);
+  const marks = useMemo(() => marksFor(s.connected ? s.evidence : [], s.drawer, s.board), [s.evidence, s.drawer, s.board, s.connected]);
   const openThread = s.openThread ? s.threads.find((t) => t.id === s.openThread) : undefined;
 
   useEffect(() => {
@@ -88,7 +93,7 @@ export function App() {
   const board = (
     <BoardView board={s.board} layer={s.layer} selection={s.selection} proposals={diff ? [diff] : proposals}
       focus={s.focus && now - s.focus.at_ms < 30_000 ? s.focus : null} onSelect={studio.select} onLayer={studio.setLayer}
-      commentMode={s.commentMode} onCommentMode={studio.setCommentMode} onPlace={studio.startDraft} goTo={goTo}
+      commentMode={s.commentMode} onCommentMode={studio.setCommentMode} onPlace={studio.startDraft} goTo={goTo} marks={marks}
       overlay={(at) => {
         const openAt = openThread ? anchorPoint(openThread.anchor, s.board) : null;
         const draftAt = s.draft ? anchorPoint(s.draft.anchor, s.board) : null;
@@ -128,13 +133,18 @@ export function App() {
           }} />
         <main className="center">
           <div className="tabs" role="tablist" aria-label="Views">
-            {(['layout', 'schematic', 'split'] as View[]).map((v) => (
-              <button key={v} role="tab" aria-selected={view === v} className={view === v ? 'on' : 'dim'} onClick={() => setView(v)}>{v[0]!.toUpperCase() + v.slice(1)}</button>
+            {VIEWS.map(([v, label]) => (
+              <button key={v} role="tab" aria-selected={view === v} className={view === v ? 'on' : 'dim'} onClick={() => setView(v)}>{label}</button>
             ))}
           </div>
           <div className={`stage ${view}`} ref={stage}>
-            {view !== 'schematic' ? <div className="pane">{board}</div> : null}
-            {view !== 'layout' ? <div className="pane"><SchematicView board={s.board} selection={s.selection} onSelect={studio.select} /></div> : null}
+            {view === '3d' ? (
+              <div className="pane"><Suspense fallback={<div className="view3d-note mut">Loading 3D…</div>}>
+                <View3D board={s.board} selection={s.selection} onSelect={studio.select} />
+              </Suspense></div>
+            ) : null}
+            {view === 'layout' || view === 'split' ? <div className="pane">{board}</div> : null}
+            {view === 'schematic' || view === 'split' ? <div className="pane"><SchematicView board={s.board} selection={s.selection} onSelect={studio.select} /></div> : null}
             {s.error ? <div className="toast" role="alert"><span className="bad">{s.error}</span><button className="tb" onClick={studio.dismissError}>Dismiss</button></div> : null}
           </div>
           <AnimatePresence initial={false} mode="wait">

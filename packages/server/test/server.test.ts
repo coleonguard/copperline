@@ -131,6 +131,19 @@ describe('server', () => {
     expect(((await res.json()) as { error: string }).error).toMatch(/no change nope/);
   });
 
+  it('serves the board in 3D with the parts that have no model', async () => {
+    const res = await api('/api/3d');
+    expect(res.status).toBe(200);
+    const r = (await res.json()) as { hash: string; url: string; missing: string[]; models: number };
+    expect(r.missing).toContain('U1');
+    expect(r.url).toBe(`/api/3d/${r.hash}.glb`);
+    const glb = await fetch(s.url + r.url + `?token=${s.token}`);
+    expect(glb.status).toBe(200);
+    expect(glb.headers.get('content-type')).toBe('model/gltf-binary');
+    expect(Buffer.from(await glb.arrayBuffer()).subarray(0, 4).toString()).toBe('glTF');
+    expect((await fetch(s.url + '/api/3d/0000000000000000.glb' + `?token=${s.token}`)).status).toBe(404);
+  }, 120_000);
+
   it('serves the schematic as SVG', async () => {
     const res = await api('/api/schematic.svg');
     expect(res.status).toBe(200);

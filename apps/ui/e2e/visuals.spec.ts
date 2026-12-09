@@ -1,0 +1,71 @@
+import { expect, type Page, test } from '@playwright/test';
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { ROOT, serveFixture } from './serve';
+
+// Results as pictures, what they mark on the board, and the 3D board. Screenshots go to docs/design/milestone-1.6/.
+const SHOTS = join(ROOT, 'docs/design/milestone-1.6');
+mkdirSync(SHOTS, { recursive: true });
+let studio: Awaited<ReturnType<typeof serveFixture>>;
+test.beforeAll(async () => { studio = await serveFixture(4398); });
+test.afterAll(() => studio?.close());
+const shot = (page: Page, name: string) => page.waitForTimeout(900).then(() => page.screenshot({ path: join(SHOTS, `${name}.png`) }));
+const marks = (page: Page) => page.locator('.board-canvas').getAttribute('data-marks').then(Number);
+
+test('results as pictures, on the board, and the board in 3D', async ({ page }) => {
+  test.setTimeout(240_000);
+  await page.goto(`${studio.url}/?token=${studio.token}`);
+  await expect(page.locator('.board-canvas[data-ready="true"]')).toBeAttached();
+  await expect(page.locator('.cell', { hasText: 'Stock' }).locator('.verdict')).toHaveText(/pass/, { timeout: 60_000 });
+  await expect(page.locator('.cell', { hasText: 'SPICE' }).locator('.verdict')).toHaveText(/pass/, { timeout: 60_000 });
+  await expect(page.locator('.cell .mini .tick.ok')).toHaveCount(8, { timeout: 15_000 });
+  await shot(page, '01-strip-pictures');
+
+  // SPICE: the PIR rail case's waveform, its net and expander on the board.
+  await page.locator('.cell', { hasText: 'SPICE' }).click();
+  await expect(page.getByRole('img', { name: /Waveform/ })).toBeVisible();
+  await expect.poll(() => marks(page)).toBeGreaterThan(0);
+  await page.getByRole('img', { name: /Waveform/ }).hover({ position: { x: 420, y: 60 } });
+  await shot(page, '02-spice-waveform-and-net');
+  await page.locator('tr', { hasText: 'VBUS 4.4 V, cells 2.2 V' }).click();
+  await expect(page.getByText('Worked out by arithmetic, so there is no waveform.')).toBeVisible();
+  await shot(page, '03-spice-arithmetic-case');
+
+  // Power: loads as bars, parts shaded by sleep current.
+  await page.getByRole('tab', { name: /Power/ }).click();
+  await expect(page.getByRole('list', { name: 'Sleep current by load' })).toBeVisible();
+  await shot(page, '04-power-bars-and-heat');
+  await page.getByRole('button', { name: /Tamper loop/ }).click();
+  await shot(page, '05-power-load-selected');
+
+  // Stock: status at a glance.
+  await page.getByRole('tab', { name: /Stock/ }).click();
+  await expect(page.locator('.drawer .stockbar .segs')).toBeVisible();
+  await page.locator('.drawer tr', { hasText: 'C1525' }).click();
+  await shot(page, '06-stock-line-on-board');
+  await page.keyboard.press('Escape');
+  await expect.poll(() => marks(page)).toBe(0);
+
+  // 3D from KiCad's libraries.
+  await page.getByRole('tab', { name: '3D' }).click();
+  await expect(page.locator('.view3d[data-ready="true"]')).toBeAttached({ timeout: 120_000 });
+  await expect(page.locator('.view3d-missing')).toContainText('No 3D model');
+  await page.waitForTimeout(1500);
+  await shot(page, '07-3d-board');
+  await page.locator('.view3d-missing').getByRole('button', { name: 'U1', exact: true }).click();
+  await expect(page.locator('.inspector')).toContainText('U1');
+  await shot(page, '08-3d-missing-model-selected');
+  await page.getByRole('button', { name: 'Bottom' }).click();
+  await shot(page, '09-3d-bottom');
+
+  // DRC after a bad move: every finding ringed on the board, the chosen one strong.
+  await page.getByRole('tab', { name: 'Layout' }).click();
+  const st = (await studio.call('/api/state')) as { board: { footprints: { ref: string; x_mm: number; y_mm: number; rot_deg: number }[] } };
+  const u6 = st.board.footprints.find((f) => f.ref === 'U6')!;
+  await studio.call('/api/ops', { author: { kind: 'person' }, ops: [{ kind: 'move_part', ref: 'U6', x_mm: u6.x_mm - 3, y_mm: u6.y_mm, rot_deg: u6.rot_deg }], summary: 'Move U6 3 mm left' });
+  await expect(page.locator('.cell', { hasText: 'DRC' }).locator('.verdict')).toHaveText(/fail/, { timeout: 60_000 });
+  await page.locator('.cell', { hasText: 'DRC' }).click();
+  await page.locator('.findings-list .finding').nth(2).click();
+  await expect.poll(() => marks(page)).toBeGreaterThan(5);
+  await shot(page, '10-drc-rings');
+});

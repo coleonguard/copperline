@@ -1,4 +1,4 @@
-import type { Anchor, Author, Change, EvidenceView, FabExport, Mode, Op, StreamEvent, StudioSnapshot, Thread } from './types';
+import type { Board3dInfo, Anchor, Author, Change, EvidenceView, FabExport, Mode, Op, StreamEvent, StudioSnapshot, Thread } from './types';
 
 const KEY = 'copperline-token';
 
@@ -36,6 +36,7 @@ export const api = {
   mode: (mode: Mode) => call<{ mode: Mode }>('/api/mode', { mode }),
   runChecks: (only?: string[]) => call<EvidenceView[]>('/api/checks/run', only ? { only } : {}),
   schematic: () => call<string>('/api/schematic.svg'),
+  board3d: () => call<Board3dInfo>('/api/3d'),
   comment: (anchor: Anchor, text: string) => call<Thread>('/api/threads', { author: { kind: 'person' }, anchor, text }),
   say: (thread: string, text: string) => call<Thread>(`/api/threads/${thread}/messages`, { author: { kind: 'person' }, text }),
   act: (thread: string, message: string, index: number) => call<Thread>(`/api/threads/${thread}/act`, { message, index }),

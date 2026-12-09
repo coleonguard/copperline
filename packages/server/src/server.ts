@@ -1,12 +1,12 @@
 import { execFileSync } from 'node:child_process';
-import { watch } from 'node:fs';
+import { createReadStream, watch } from 'node:fs';
 import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { homedir } from 'node:os';
 import { basename, extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ALL_CHECKS, currentEvidence, EvidenceStore, exportFab, OUT_DIR, refreshStock, runChecks, type CheckAdapter, type EvidenceView } from '@copperline/checks';
+import { ALL_CHECKS, board3d, CACHE_DIR, currentEvidence, EvidenceStore, exportFab, OUT_DIR, refreshStock, runChecks, type CheckAdapter, type EvidenceView } from '@copperline/checks';
 import { Project, type ActionInput, type Anchor, type Author, type EngineEvent, type Mode, type Op } from '@copperline/engine';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { authorised, localHost, newToken } from './auth.js';
@@ -194,6 +194,16 @@ export async function startServer(opts: ServerOptions): Promise<Running> {
       if (!existsSync(file)) throw new HttpError(404, 'no such export');
       res.writeHead(200, { 'content-type': 'application/zip', 'content-disposition': `attachment; filename="${m[1]}"` });
       return void res.end(readFileSync(file));
+    }
+    if (!post && path === '/api/3d') {
+      const r = await board3d(opts.dir);
+      return send(res, 200, { hash: r.hash, models: r.models, missing: r.missing, url: `/api/3d/${r.hash}.glb` });
+    }
+    if (!post && (m = /^\/api\/3d\/([0-9a-f]{16})\.glb$/.exec(path))) {
+      const file = join(opts.dir, CACHE_DIR, '3d', `${m[1]}.glb`);
+      if (!existsSync(file)) throw new HttpError(404, 'no such 3D board');
+      res.writeHead(200, { 'content-type': 'model/gltf-binary', 'cache-control': 'private, max-age=31536000, immutable', 'content-length': statSync(file).size });
+      return void createReadStream(file).pipe(res);
     }
     if (post && path === '/api/stock/refresh') return send(res, 200, await refreshStock(opts.dir));
     if (post && path === '/api/focus') {

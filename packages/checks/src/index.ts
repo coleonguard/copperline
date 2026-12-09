@@ -7,3 +7,4 @@ export * from './files.js';
 export * from './python.js';
 export * from './registry.js';
 export * from './fab.js';
+export * from './model3d.js';

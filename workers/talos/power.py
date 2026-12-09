@@ -14,6 +14,7 @@ import common  # noqa: E402
 
 def main() -> int:
     a = common.args()
+    parts, _ = common.board(a.project)
     m = importlib.import_module(common.config(a.project, "power").get("model", "power_budget_sn2"))
     sleep = m.battery_ua(m.SLEEP_LOADS, m.V_PAIR_NOM, m.REG_EFF_LIGHT)
     radio = m.radio_avg_ua_3v3(m.CHECKINS_PER_DAY + m.EVENTS_PER_DAY) * m.V_RAIL / (m.V_PAIR_NOM * m.REG_EFF_ACTIVE)
@@ -31,7 +32,8 @@ def main() -> int:
         "eol_min_ocv_v": common.metric(round(worst, 3), "V", "lower", m.V_PAIR_NOM),
     }, items, [f"A model, not a measurement (workers/talos/vendor/{m.__name__}.py)",
                f"Estimated loads that need a bench: {', '.join(est) or 'none'}"],
-        table=common.table(["Load", "Rail", "Sleep µA", "Source"], [[l.name, l.rail, round(l.ua, 3), l.tag] for l in m.SLEEP_LOADS]))
+        table={**common.table(["Load", "Rail", "Sleep µA", "Source"], [[l.name, l.rail, round(l.ua, 3), l.tag] for l in m.SLEEP_LOADS]),
+               "refs": [common.match_parts(l.name, parts) for l in m.SLEEP_LOADS]})
 
 
 if __name__ == "__main__":

@@ -2,7 +2,10 @@ import { motion } from 'motion/react';
 import { useState } from 'react';
 import { headline, shownVerdict } from '../describe';
 import type { Drawer as DrawerState } from '../store';
-import type { EvidenceItem, EvidenceView, FabExport } from '../types';
+import type { Chart, EvidenceItem, EvidenceView, FabExport } from '../types';
+import { PowerBars, StockBar } from '../viz/Bars';
+import { Spark } from '../viz/Spark';
+import { Wave } from '../viz/Wave';
 
 const ease = [0.2, 0.8, 0.2, 1] as const;
 
@@ -57,7 +60,15 @@ export function Drawer({ evidence, drawer, onDrawer, onGo, onAsk, onExport, onRe
             <a className="link" href={downloadUrl ? downloadUrl(exported.download) : exported.download}>Download</a>
           </div>
         ) : null}
-        {v.table ? <DetailTable table={v.table} /> : <Findings v={v} onGo={onGo} onAsk={onAsk} drawer={drawer} />}
+        {v.stale ? <p className="mut small">Re-running: these results are from before the last change.</p> : null}
+        {v.check === 'stock' ? <StockBar v={v} /> : null}
+        {v.table && v.table.columns.includes('Sleep µA') ? (
+          <PowerBars v={v} selected={drawer.item} onSelect={(i) => onDrawer({ check: v.check, item: i })} />
+        ) : v.table && v.table.columns.includes('Result') ? (
+          <Cases v={v} selected={drawer.item} onSelect={(i) => onDrawer({ check: v.check, item: i })} />
+        ) : v.table ? (
+          <DetailTable table={v.table} selected={drawer.item} onSelect={(i) => onDrawer({ check: v.check, item: drawer.item === i ? undefined : i })} />
+        ) : <Findings v={v} onGo={onGo} onAsk={onAsk} drawer={drawer} />}
         {v.table && v.items.some((i) => i.severity !== 'info') ? <Findings v={v} onGo={onGo} onAsk={onAsk} drawer={drawer} onlyProblems /> : null}
         {v.assumptions.length ? <ul className="assumptions dim">{v.assumptions.map((a) => <li key={a}>{a}</li>)}</ul> : null}
         {v.check === 'stock' ? <p className="dim small">Rotations are KiCad's: check every part in JLCPCB's placement preview before you order. Copperline never uploads or orders.</p> : null}
@@ -84,20 +95,47 @@ function Findings({ v, onGo, onAsk, drawer, onlyProblems }: { v: EvidenceView; o
   );
 }
 
-function DetailTable({ table }: { table: NonNullable<EvidenceView['table']> }) {
+/** Simulated cases: the chosen one's waveform (or its numbers, for arithmetic benches) over the list of cases. */
+function Cases({ v, selected, onSelect }: { v: EvidenceView; selected?: number; onSelect: (row: number) => void }) {
+  const t = v.table!;
+  const charts = new Map<number, Chart>((v.charts ?? []).map((c) => [c.row, c]));
+  const row = selected ?? v.charts?.[0]?.row ?? 0;
+  const r = t.rows[row];
+  const chart = charts.get(row);
+  const q = v.items[row]?.message.split('. ').slice(1).join('. ');
+  return (
+    <div className="cases">
+      {r ? (
+        <div className="case-focus">
+          <div className="case-head"><span className="mono">{r[0]}</span> {r[1]} <span className={r[2] === 'pass' ? 'ok' : 'bad'}>{r[2]}</span>{q ? <span className="dim"> · {q}</span> : null}</div>
+          {chart ? <Wave chart={chart} /> : (
+            <div className="case-values">
+              {String(r[3]).split(', ').map((kv) => { const i = kv.lastIndexOf(' '); return <span key={kv}><span className="mut">{kv.slice(0, i)}</span> <span className="num mono">{kv.slice(i + 1)}</span></span>; })}
+              <span className="dim small">Worked out by arithmetic, so there is no waveform.</span>
+            </div>
+          )}
+        </div>
+      ) : null}
+      <DetailTable table={t} selected={row} onSelect={onSelect} extra={(i) => { const c = charts.get(i); return c ? <Spark chart={c} /> : <span className="dim small">no waveform</span>; }} />
+    </div>
+  );
+}
+
+function DetailTable({ table, selected, onSelect, extra }: { table: NonNullable<EvidenceView['table']>; selected?: number; onSelect?: (row: number) => void; extra?: (row: number) => React.ReactNode }) {
   const status = table.columns.indexOf('Status');
   const result = table.columns.indexOf('Result');
   return (
     <div className="detail-wrap">
       <table className="detail">
-        <thead><tr>{table.columns.map((c) => <th key={c}>{c}</th>)}</tr></thead>
+        <thead><tr>{table.columns.map((c) => <th key={c}>{c}</th>)}{extra ? <th /> : null}</tr></thead>
         <tbody>
           {table.rows.map((r, i) => (
-            <tr key={i}>
+            <tr key={i} className={`${onSelect ? 'pick' : ''}${selected === i ? ' on' : ''}`} onClick={onSelect ? () => onSelect(i) : undefined} aria-selected={onSelect ? selected === i : undefined}>
               {r.map((cell, j) => {
                 const tone = j === status || j === result ? (cell === 'ok' || cell === 'pass' ? 'ok' : cell === 'low' || cell === 'global' || cell === 'not placed' ? 'mut' : 'bad') : '';
                 return <td key={j} className={`${typeof cell === 'number' ? 'num-cell mono' : ''} ${tone}`}>{typeof cell === 'number' ? cell.toLocaleString('en-US') : cell}</td>;
               })}
+              {extra ? <td className="extra">{extra(i)}</td> : null}
             </tr>
           ))}
         </tbody>

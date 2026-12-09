@@ -1,6 +1,7 @@
 import { AnimatePresence, motion } from 'motion/react';
 import { headline, shownVerdict } from '../describe';
 import type { EvidenceView } from '../types';
+import { Mini } from '../viz/Bars';
 
 export function ResultsStrip({ evidence: shown, onSelect, connected = true }: { evidence: EvidenceView[]; onSelect?: (check: string) => void; connected?: boolean }) {
   // Without the studio we cannot know the results are current.
@@ -26,6 +27,7 @@ export function ResultsStrip({ evidence: shown, onSelect, connected = true }: { 
               <span className={shown.tone}>{shown.word}</span>
               {v.regressions.length > 0 && !v.stale ? <span className="worse" title={`Worse than the last pass: ${v.regressions.join(', ')}`}>worse</span> : null}
             </span>
+            <Mini v={v} />
           </button>
         );
       })}

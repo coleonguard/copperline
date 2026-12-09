@@ -15,8 +15,9 @@ function parseResult(stdout: string): CheckResult {
     throw new Error('worker output is not evidence JSON');
   }
   const table = r.table && Array.isArray(r.table.columns) && Array.isArray(r.table.rows) ? { table: r.table } : {};
+  const charts = Array.isArray(r.charts) ? { charts: r.charts } : {};
   const asOf = typeof r.stock_checked === 'string' ? { as_of: r.stock_checked } : {};
-  return { verdict: r.verdict, metrics: r.metrics, items: r.items, assumptions: r.assumptions ?? [], ...table, ...asOf };
+  return { verdict: r.verdict, metrics: r.metrics, items: r.items, assumptions: r.assumptions ?? [], ...table, ...charts, ...asOf };
 }
 
 /**

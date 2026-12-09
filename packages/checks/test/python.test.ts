@@ -27,6 +27,11 @@ describe('python workers', () => {
     expect(stock.table?.columns[0]).toBe('LCSC');
     expect(stock.as_of).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     expect(views.find((v) => v.check === 'power')!.table?.rows.length).toBeGreaterThan(3);
+    const spice = views.find((v) => v.check === 'spice')!;
+    expect(spice.charts?.length).toBe(2);
+    expect(spice.charts![0]!.panels[0]!.series[0]!.points.length).toBeGreaterThan(10);
+    expect(spice.table?.nets?.[spice.charts![0]!.row]).toContain('/PIR_VDD');
+    expect(views.find((v) => v.check === 'power')!.table?.refs?.some((r) => r.includes('R30'))).toBe(true);
   });
 
   it('goes stale when the sourcing file changes, not when the board does', async () => {

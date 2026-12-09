@@ -4,6 +4,7 @@ import type { Anchor, Board, Change, Pt, Selection } from '../types';
 import { hitTest } from './hit';
 import { layerLabel, layerOrder } from './layers';
 import { BoardScene } from './scene';
+import { type Marks, NO_MARKS } from '../viz/marks';
 
 interface Props {
   board: Board | null;
@@ -21,16 +22,18 @@ interface Props {
   overlay?: (at: (p: Pt) => Pt) => ReactNode;
   /** Centre the view here (a new object each time). */
   goTo?: { x_mm: number; y_mm: number } | null;
+  /** What the open results drawer shows on the board. */
+  marks?: Marks;
 }
 
-export function BoardView({ board, layer, selection, proposals, focus, onSelect, onLayer, commentMode = false, onPlace, onCommentMode, overlay, goTo }: Props) {
+export function BoardView({ board, layer, selection, proposals, focus, onSelect, onLayer, commentMode = false, onPlace, onCommentMode, overlay, goTo, marks = NO_MARKS }: Props) {
   const [, setViewTick] = useState(0);
   const mode = useRef({ commentMode, onPlace });
   mode.current = { commentMode, onPlace };
   const host = useRef<HTMLDivElement>(null);
   const scene = useRef<BoardScene | null>(null);
-  const latest = useRef({ board, layer, selection, proposals, focus });
-  latest.current = { board, layer, selection, proposals, focus };
+  const latest = useRef({ board, layer, selection, proposals, focus, marks });
+  latest.current = { board, layer, selection, proposals, focus, marks };
 
   useEffect(() => {
     const s = new BoardScene();
@@ -43,6 +46,7 @@ export function BoardView({ board, layer, selection, proposals, focus, onSelect,
       s.setSelection(l.selection);
       s.setProposals(l.proposals);
       s.setFocus(l.focus);
+      s.setMarks(l.marks);
       host.current?.setAttribute('data-ready', 'true');
     });
     // Pixi's resizeTo only listens to the window; panes resize on their own (split view).
@@ -58,6 +62,7 @@ export function BoardView({ board, layer, selection, proposals, focus, onSelect,
     host.current?.setAttribute('data-ghosts', String(proposals.length)); // for tests and assistive tooling
   }, [proposals]);
   useEffect(() => { scene.current?.setFocus(focus); }, [focus]);
+  useEffect(() => { scene.current?.setMarks(marks); host.current?.setAttribute('data-marks', String(marks.rings.length + marks.parts.length + marks.nets.length)); }, [marks]);
   useEffect(() => { if (goTo) scene.current?.centerOn(goTo.x_mm, goTo.y_mm); }, [goTo]);
 
   useEffect(() => {
