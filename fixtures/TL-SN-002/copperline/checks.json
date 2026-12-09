@@ -1,0 +1,5 @@
+{
+  "spice": { "benches": ["sn2_switchover", "sn2_unplug", "sn2_pir_rail"] },
+  "power": { "model": "power_budget_sn2" },
+  "stock": { "build_qty": 5 }
+}

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import type { Evidence, EvidenceView } from './types.js';
 
 /** sha256 over each input's relative path and contents (a missing file hashes as missing). */
@@ -9,7 +9,7 @@ export async function hashInputs(dir: string, files: string[]): Promise<string> 
   const h = createHash('sha256');
   for (const f of [...files].sort()) {
     h.update(f + '\0');
-    const p = join(dir, f);
+    const p = resolve(dir, f);
     h.update(existsSync(p) ? await readFile(p) : Buffer.from('\0missing\0'));
     h.update('\0');
   }
