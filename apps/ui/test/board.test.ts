@@ -75,3 +75,19 @@ describe('diffBoards', () => {
     expect(d.added.map((x) => x.uuid)).toEqual([added.uuid]);
   });
 });
+
+describe('drawing a new route in', () => {
+  it('follows the route end to end, whatever order the segments came in, and fits in two seconds', async () => {
+    const { routeDelays } = await import('../src/board/animate');
+    const seg = (uuid: string, x1: number, y1: number, x2: number, y2: number) => ({ uuid, x1_mm: x1, y1_mm: y1, x2_mm: x2, y2_mm: y2, width_mm: 0.2, layer: 'F.Cu', net: '/A' });
+    const tracks = [seg('c', 2, 0, 3, 0), seg('a', 0, 0, 1, 0), seg('b', 2, 0, 1, 0), seg('z', 50, 50, 51, 50)];
+    const d = routeDelays(tracks);
+    const along = [d.get('a')!, d.get('b')!, d.get('c')!];
+    const up = along.every((x, i) => i === 0 || x > along[i - 1]!);
+    const down = along.every((x, i) => i === 0 || x < along[i - 1]!);
+    expect(up || down).toBe(true);
+    expect(Math.min(...along)).toBe(0);
+    const many = routeDelays(Array.from({ length: 200 }, (_, i) => seg(`s${i}`, i, 0, i + 1, 0)));
+    expect(Math.max(...many.values())).toBeLessThanOrEqual(2000);
+  });
+});

@@ -40,7 +40,9 @@ const LISTEN_CALLS = new Set(['next_events', 'wait_for_activity', 'whoami']);
 /** What a call is about, in a few words, from its arguments. */
 function callTarget(args: Record<string, unknown>): { target?: string; addresses?: string[] } {
   const addresses = [...(typeof args.address === 'string' ? [args.address] : []), ...(typeof args.ref === 'string' ? [`part:${args.ref}`] : []),
-    ...(typeof args.anchor === 'string' ? [args.anchor] : []), ...(Array.isArray(args.select) ? args.select.filter((x): x is string => typeof x === 'string') : [])];
+    ...(typeof args.anchor === 'string' ? [args.anchor] : []), ...(Array.isArray(args.select) ? args.select.filter((x): x is string => typeof x === 'string') : []),
+    // The parts a batch of edits (preview) touches.
+    ...(Array.isArray(args.actions) ? args.actions.flatMap((x) => { const r = (x as { args?: { ref?: unknown } })?.args?.ref; return typeof r === 'string' ? [`part:${r}`] : []; }) : [])];
   const first = ['ref', 'address', 'anchor', 'check', 'thread_id', 'text', 'summary', 'layer', 'name', 'uuid'].map((k) => args[k]).find((v) => typeof v === 'string' && v) as string | undefined;
   const target = first ?? (Array.isArray(args.actions) ? `${args.actions.length} edit${args.actions.length === 1 ? '' : 's'}` : undefined);
   return { ...(target ? { target: target.length > 60 ? `${target.slice(0, 57)}…` : target } : {}), ...(addresses.length ? { addresses } : {}) };

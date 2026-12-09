@@ -1,7 +1,7 @@
 /** WebGL board scene (PixiJS 8). Board millimetres are world units; the view zooms and pans the world. */
 import { Application, Container, Graphics, Sprite, Text, Texture } from 'pixi.js';
 import type { Board, Change, Field, Footprint, Pt, Selection, Track } from '../types';
-import { diffBoards, GLIDE, SETTLE } from './animate';
+import { diffBoards, GLIDE, routeDelays, SETTLE } from './animate';
 import { layerOrder, layerStyle, layerTint } from './layers';
 import { contour, fieldColor } from '../viz/contour';
 import { fieldLayer, type Marks, NO_MARKS } from '../viz/marks';
@@ -58,7 +58,7 @@ function dashed(g: Graphics, a: Pt, b: Pt, dash: number, gap: number): void {
 }
 
 interface FpView { root: Container; pads: Map<string, Graphics>; fp: Footprint }
-interface Tween { t0: number; dur: number; ease: (t: number) => number; step: (p: number) => void; done?: () => void }
+interface Tween { t0: number; delay?: number; dur: number; ease: (t: number) => number; step: (p: number) => void; done?: () => void }
 export interface FocusMark { note: string; ref?: string; x_mm?: number; y_mm?: number; at_ms: number }
 
 export class BoardScene {
@@ -70,6 +70,7 @@ export class BoardScene {
   private fps = new Map<string, FpView>();
   private highlight = new Graphics();
   private ghosts = new Graphics();
+  private ghostFill = new Graphics();
   private ghostLabels = new Container();
   private markG = new Graphics();
   private markLabels = new Container();
@@ -239,7 +240,7 @@ export class BoardScene {
   // ---- building ------------------------------------------------------------------------------------
 
   private build(board: Board): void {
-    const keep = new Set<Container>([this.fieldC, this.highlight, this.ghosts, this.ghostLabels, this.markG, this.markLabels]);
+    const keep = new Set<Container>([this.fieldC, this.highlight, this.ghostFill, this.ghosts, this.ghostLabels, this.markG, this.markLabels]);
     this.world.removeChildren().forEach((c) => { if (!keep.has(c)) c.destroy({ children: true }); });
     this.copper.clear();
     this.fps.clear();
@@ -273,7 +274,7 @@ export class BoardScene {
     this.world.addChild(this.viaLayer, this.fieldC);
     this.parts = new Container();
     for (const f of board.footprints) this.parts.addChild(this.buildFootprint(f));
-    this.world.addChild(this.parts, this.markG, this.markLabels, this.highlight, this.ghosts, this.ghostLabels);
+    this.world.addChild(this.parts, this.markG, this.markLabels, this.highlight, this.ghostFill, this.ghosts, this.ghostLabels);
     this.applyLayers();
     this.drawMarks();
     this.drawHighlight();
@@ -495,6 +496,7 @@ export class BoardScene {
 
   private drawGhosts(): void {
     const g = this.ghosts.clear();
+    this.ghostFill.clear();
     this.ghostLabels.removeChildren().forEach((c) => c.destroy());
     const b = this.board;
     if (!b) return;
@@ -509,8 +511,10 @@ export class BoardScene {
           const s = Math.sin(op.rot_deg * deg);
           const moved = local.map(([x, y]) => [op.x_mm + x * c + y * s, op.y_mm - x * s + y * c] as Pt);
           moved.forEach((a, i) => dashed(g, a, moved[(i + 1) % moved.length]!, 5 * px, 4 * px));
+          // What an agent is only trying gets a soft fill so even a small part shows.
+          if (ch.id === 'trying') this.ghostFill.poly(moved.flat()).fill({ color: C.white, alpha: 0.14 });
           dashed(g, [f.x_mm, f.y_mm], [op.x_mm, op.y_mm], 2 * px, 4 * px);
-          const t = new Text({ text: op.ref, style: { fontFamily: 'JetBrains Mono', fontSize: 48, fill: C.white } });
+          const t = new Text({ text: ch.id === 'trying' ? `${op.ref} ?` : op.ref, style: { fontFamily: 'JetBrains Mono', fontSize: 48, fill: C.white } });
           t.anchor.set(0.5);
           t.scale.set(Math.max(0.45, 11 * px) / 48);
           t.position.set(op.x_mm, op.y_mm);
@@ -537,6 +541,12 @@ export class BoardScene {
     if (!this.focusAt) return;
     const [sx, sy] = this.toScreen(this.focusAt);
     this.focusMark.position.set(sx, sy);
+    // Keep the label on screen: put it on the left of the ring near the right edge.
+    const w = this.focusText.getLocalBounds().width + 14;
+    const flip = sx + 12 + w > this.app.screen.width - 8;
+    // Flipped, it also goes above the ring so it never covers what the agent is pointing at (or trying) to the left.
+    this.focusBg.position.set(flip ? -(w + 4) : 0, flip ? -26 : 0);
+    this.focusText.position.set(flip ? -(w + 4) + 18 : 18, flip ? -35 : -9);
     this.focusRing.clear().circle(0, 0, 6).stroke({ width: 1.5, color: C.white });
   }
 
@@ -550,9 +560,9 @@ export class BoardScene {
 
   // ---- motion --------------------------------------------------------------------------------------
 
-  private tween(dur: number, ease: (t: number) => number, step: (p: number) => void, done?: () => void): void {
+  private tween(dur: number, ease: (t: number) => number, step: (p: number) => void, done?: () => void, delay = 0): void {
     if (this.reducedMotion) { step(1); done?.(); return; }
-    this.tweens.push({ t0: performance.now(), dur, ease, step, ...(done ? { done } : {}) });
+    this.tweens.push({ t0: performance.now() + delay, dur, ease, step, ...(done ? { done } : {}) });
     step(0);
   }
 
@@ -560,7 +570,7 @@ export class BoardScene {
     if (!this.tweens.length) return;
     const now = performance.now();
     this.tweens = this.tweens.filter((t) => {
-      const p = Math.min(1, (now - t.t0) / t.dur);
+      const p = Math.max(0, Math.min(1, (now - t.t0) / t.dur));
       t.step(t.ease(p));
       if (p >= 1) { t.done?.(); return false; }
       return true;
@@ -580,11 +590,12 @@ export class BoardScene {
         v.root.rotation = -(fr + turn * p) * deg;
       });
     }
-    for (const t of d.added) this.drawIn(t);
+    const delays = routeDelays(d.added);
+    for (const t of d.added) this.drawIn(t, delays.get(t.uuid) ?? 0);
     for (const t of d.removed) this.fadeOut(t);
   }
 
-  private drawIn(t: Track): void {
+  private drawIn(t: Track, delay = 0): void {
     const layer = this.copper.get(t.layer);
     if (!layer) return;
     const g = new Graphics();
@@ -593,9 +604,9 @@ export class BoardScene {
     const mask = new Graphics().moveTo(t.x1_mm, t.y1_mm).lineTo(t.x2_mm, t.y2_mm).stroke({ width: t.width_mm + 0.02, color: C.board, cap: 'round' });
     layer.addChild(mask);
     layer.addChild(g);
-    this.tween(1200, SETTLE, (p) => {
+    this.tween(delay ? 420 : 1200, SETTLE, (p) => {
       g.clear().moveTo(t.x1_mm, t.y1_mm).lineTo(t.x1_mm + (t.x2_mm - t.x1_mm) * p, t.y1_mm + (t.y2_mm - t.y1_mm) * p).stroke({ width: t.width_mm, color: lighten(layerTint(t.layer), 0.35 * (1 - p)), cap: 'round' });
-    }, () => { mask.destroy(); });
+    }, () => { mask.destroy(); }, delay);
   }
 
   private fadeOut(t: Track): void {

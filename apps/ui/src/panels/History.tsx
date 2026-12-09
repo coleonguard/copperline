@@ -1,9 +1,10 @@
 import { AnimatePresence, motion } from 'motion/react';
-import { ago, authorLine, authorTag, describeOp, timeline } from '../describe';
+import { useEffect, useRef, useState } from 'react';
+import { activity, ago, authorLine, authorTag, describeOp, type ActivityItem } from '../describe';
 import { anchorLabel } from '../threads/anchor';
 import { plainText } from '../threads/RichText';
 import { Composer, Messages } from '../threads/ThreadCard';
-import type { Board, Change, Thread } from '../types';
+import type { Board, Change, Presence, Thread, ToolCall } from '../types';
 import { Info } from '../ui/Info';
 
 interface Props {
@@ -21,13 +22,24 @@ interface Props {
   onOpenThread?: (id: string) => void;
   onAct?: (thread: string, message: string, index: number) => void;
   agentName?: string | null;
+  tools?: ToolCall[];
+  agents?: Presence[];
 }
 const ease = [0.2, 0.8, 0.2, 1] as const;
 
-export function History({ history, outside, board = null, now_ms, onAccept, onReject, onDiff, onAdopt, threads = [], listening = false, onMessage, onOpenThread, onAct, agentName }: Props) {
+export function History({ history, outside, board = null, now_ms, onAccept, onReject, onDiff, onAdopt, threads = [], listening = false, onMessage, onOpenThread, onAct, agentName, tools = [], agents = [] }: Props) {
   // Choices offered in a thread are answered there, with its buttons.
   const pending = history.filter((c) => (c.state === 'proposed' || c.state === 'out_of_date') && !c.thread);
-  const items = timeline(history, threads);
+  const items = activity(history, threads, tools);
+  const last = items.at(-1);
+  // The agent has picked up the person's message (it stopped listening) but has not called anything yet.
+  const thinking = last?.kind === 'message' && last.message.author.kind === 'person' && agents.length > 0 && !listening && now_ms - last.at_ms < 120_000;
+  const list = useRef<HTMLOListElement>(null);
+  const count = items.length + (last?.kind === 'work' ? last.calls.length : 0);
+  useEffect(() => {
+    const el = list.current?.parentElement;
+    if (el && typeof el.scrollTo === 'function') el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+  }, [count, thinking]);
   return (
     <aside className="history" aria-label="History">
       <div className="cap">Activity</div>
@@ -59,9 +71,18 @@ export function History({ history, outside, board = null, now_ms, onAccept, onRe
           </motion.div>
         ))}
       </AnimatePresence>
-      <ol className="timeline">
+      <ol className="timeline chat" ref={list}>
         <AnimatePresence initial={false}>
-          {items.map((it) => {
+          {items.map((it, k) => {
+            if (it.kind === 'work') {
+              const live = it.running || (k === items.length - 1 && !listening && now_ms - it.end_ms < 30_000);
+              return (
+                <motion.li key={`w-${it.calls[0]!.id}`} layout initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35, ease }} className="work-item">
+                  <span />
+                  <Work item={it} live={live} now_ms={now_ms} />
+                </motion.li>
+              );
+            }
             if (it.kind === 'change') {
               const c = it.change;
               return (
@@ -75,10 +96,14 @@ export function History({ history, outside, board = null, now_ms, onAccept, onRe
             }
             if (it.kind === 'message') {
               const m = it.message;
+              const before = items[k - 1];
+              const same = (a: typeof m.author, b: typeof m.author) => a.kind === b.kind && (a.kind !== 'agent' || (b.kind === 'agent' && a.name === b.name));
+              const cont = before?.kind === 'message' && same(before.message.author, m.author) && m.at_ms - before.at_ms < 120_000;
               return (
-                <motion.li key={`${it.thread.id}-${m.id}`} layout initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5, ease }} className="msg">
-                  <span className="dim mono">{ago(m.at_ms, now_ms)}</span>
-                  <Messages thread={{ ...it.thread, messages: [m] }} onAct={onAct ?? (() => undefined)} />
+                <motion.li key={`${it.thread.id}-${m.id}`} layout initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35, ease }}
+                  className={`msg ${m.author.kind === 'person' ? 'mine' : 'theirs'}${cont ? ' cont' : ''}`}>
+                  <span className="dim mono">{cont ? '' : ago(m.at_ms, now_ms)}</span>
+                  <Messages thread={{ ...it.thread, messages: [m] }} onAct={onAct ?? (() => undefined)} cont={cont} />
                 </motion.li>
               );
             }
@@ -96,6 +121,13 @@ export function History({ history, outside, board = null, now_ms, onAccept, onRe
             );
           })}
         </AnimatePresence>
+        {thinking ? (
+          <li className="work-item"><span />
+            <div className="work live" role="status" aria-label={`${agentName ?? 'The agent'} is thinking`}>
+              <div className="work-head"><span className="dots" aria-hidden><i /><i /><i /></span><span className="mut">{agentName ?? 'Agent'}</span></div>
+            </div>
+          </li>
+        ) : null}
         {items.length === 0 && pending.length === 0 && !outside ? <li className="empty dim"><span /><span className="row tight">Nothing yet<Info text="Changes and conversations with the agent appear here." /></span></li> : null}
       </ol>
       {onMessage ? (
@@ -107,5 +139,47 @@ export function History({ history, outside, board = null, now_ms, onAccept, onRe
         </div>
       ) : null}
     </aside>
+  );
+}
+
+const secs = (ms: number): string => (ms < 1000 ? `${Math.max(0, Math.round(ms))} ms` : ms < 60_000 ? `${(ms / 1000).toFixed(ms < 10_000 ? 1 : 0)} s` : `${Math.round(ms / 60_000)} min`);
+
+function CallRow({ c, now_ms }: { c: ToolCall; now_ms: number }) {
+  return (
+    <li className={`call ${c.state}`} data-tip={c.error ?? (c.addresses?.join(', ') || undefined)}>
+      <span className="ico" aria-hidden>{c.state === 'running' ? <i className="spin" /> : c.state === 'error' ? '✕' : '✓'}</span>
+      <span className="mono name">{c.name}</span>
+      {c.target ? <span className="dim tgt">{c.target}</span> : <span />}
+      <span className="dim mono t">{c.state === 'running' ? secs(now_ms - c.started_ms) : secs(c.ms ?? 0)}</span>
+    </li>
+  );
+}
+
+/** A stretch of an agent's tool calls: live while it works, then one line that opens to the steps. */
+function Work({ item, live, now_ms }: { item: Extract<ActivityItem, { kind: 'work' }>; live: boolean; now_ms: number }) {
+  const [open, setOpen] = useState(false);
+  const failed = item.calls.filter((c) => c.state === 'error').length;
+  if (live) {
+    const shown = item.calls.slice(-5);
+    return (
+      <div className="work live" role="status" aria-label={`${item.agent} is working`}>
+        <div className="work-head"><span className="dot breath" /><span>{item.agent}</span><span className="dim">working · {secs(now_ms - item.at_ms)}</span></div>
+        {item.calls.length > shown.length ? <div className="dim small more">{item.calls.length - shown.length} earlier</div> : null}
+        <ol className="calls">{shown.map((c) => <CallRow key={c.id} c={c} now_ms={now_ms} />)}</ol>
+      </div>
+    );
+  }
+  const n = item.calls.length;
+  return (
+    <div className="work">
+      <button className="work-line" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <span className={`chev${open ? ' open' : ''}`} aria-hidden>›</span>
+        <span>{n} step{n === 1 ? '' : 's'}</span>
+        {item.changes.length ? <span>· {item.changes.length} edit{item.changes.length === 1 ? '' : 's'}</span> : null}
+        <span className="dim">· {secs(item.end_ms - item.at_ms)}</span>
+        {failed ? <span className="bad">· {failed} failed</span> : null}
+      </button>
+      {open ? <ol className="calls">{item.calls.map((c) => <CallRow key={c.id} c={c} now_ms={now_ms} />)}</ol> : null}
+    </div>
   );
 }

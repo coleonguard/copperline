@@ -12,6 +12,7 @@ import { TopBar } from './panels/TopBar';
 import { SchematicView } from './schematic/SchematicView';
 import { useStudio } from './store';
 import { Tips } from './ui/Info';
+import { attentionOf, tryingChange } from './live';
 import { Connect } from './panels/Connect';
 import { anchorLabel, anchorPoint, anchorRef, threadPoint } from './threads/anchor';
 import { GoTo } from './threads/RichText';
@@ -39,8 +40,10 @@ export function App() {
   const [busy, setBusy] = useState<'export' | 'stock' | null>(null);
   const [connecting, setConnecting] = useState(false);
   const stage = useRef<HTMLDivElement>(null);
-  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 2000); return () => clearInterval(t); }, []);
-  useEffect(() => setNow(Date.now()), [s.focus, s.history, s.threads]);
+  // A faster tick while an agent call is running, so its timer and the board's marks keep up.
+  const busyAgent = s.tools.some((t) => t.state === 'running');
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), busyAgent ? 500 : 2000); return () => clearInterval(t); }, [busyAgent]);
+  useEffect(() => setNow(Date.now()), [s.focus, s.history, s.threads, s.tools, s.trying]);
 
   const proposals = useMemo(() => s.history.filter((c) => c.state === 'proposed'), [s.history]);
   const diff = diffId ? s.history.find((c) => c.id === diffId) : undefined;
@@ -49,6 +52,11 @@ export function App() {
     return a?.kind === 'agent' ? a.name : s.agents[0]?.name ?? null;
   }, [s.threads, s.history, s.agents]);
   const marks = useMemo(() => marksFor(s.connected ? s.evidence : [], s.drawer, s.board), [s.evidence, s.drawer, s.board, s.connected]);
+  const trying = tryingChange(s.trying, now);
+  // Between calls the agent is still working until it listens again (or goes quiet).
+  const lastCall = s.tools.at(-1);
+  const agentWorking = lastCall && (lastCall.state === 'running' || (!s.listening && now - (lastCall.started_ms + (lastCall.ms ?? 0)) < 15_000))
+    ? (lastCall.state === 'running' ? lastCall.name.replace(/_/g, ' ') : 'working') : null;
   const openThread = s.openThread ? s.threads.find((t) => t.id === s.openThread) : undefined;
 
   useEffect(() => {
@@ -118,8 +126,8 @@ export function App() {
 
   const stageSize = { w: stage.current?.clientWidth ?? 800, h: stage.current?.clientHeight ?? 600 };
   const board = (
-    <BoardView board={s.board} layer={s.layer} selection={s.selection} proposals={diff ? [diff] : proposals}
-      focus={s.focus && now - s.focus.at_ms < 30_000 ? s.focus : null} onSelect={studio.select} onLayer={studio.setLayer}
+    <BoardView board={s.board} layer={s.layer} selection={s.selection} proposals={[...(diff ? [diff] : proposals), ...(trying ? [trying] : [])]}
+      focus={s.focus && now - s.focus.at_ms < 30_000 ? s.focus : attentionOf(s.tools, now)} onSelect={studio.select} onLayer={studio.setLayer}
       commentMode={s.commentMode} onCommentMode={studio.setCommentMode} onPlace={studio.startDraft} goTo={goTo} marks={marks}
       overlay={(at) => {
         const openAt = openThread ? threadPoint(openThread, s.board) : null;
@@ -147,12 +155,13 @@ export function App() {
     <Tips>
     <div className="ui app">
       <TopBar project={s.project} mode={s.mode} focus={s.focus} history={s.history} connected={s.connected} now_ms={now} onTakeOver={studio.takeOver} onHandBack={studio.handBack}
-        listening={s.listening} agentName={agentName} agents={s.agents} onConnect={() => setConnecting(!connecting)} follow={s.follow} onFollow={studio.setFollow} />
+        listening={s.listening} agentName={agentName} agents={s.agents} onConnect={() => setConnecting(!connecting)} follow={s.follow} onFollow={studio.setFollow}
+        working={agentWorking} />
       {connecting ? <Connect agents={s.agents} onClose={() => setConnecting(false)} /> : null}
       <div className="body">
         <History history={s.history} outside={s.outside} board={s.board} now_ms={now} onAccept={(id) => { setDiffId(null); studio.accept(id); }}
           onReject={(id) => { setDiffId(null); studio.reject(id); }} onDiff={(id) => setDiffId(id === diffId ? null : id)} onAdopt={studio.adopt}
-          threads={s.threads} listening={s.listening} agentName={agentName} onMessage={(t) => void studio.comment(null, t)} onAct={studio.act}
+          threads={s.threads} listening={s.listening} agentName={agentName} tools={s.tools} agents={s.agents} onMessage={(t) => void studio.comment(null, t)} onAct={studio.act}
           onOpenThread={(id) => {
             const t = s.threads.find((x) => x.id === id);
             const p = t ? threadPoint(t, s.board) : null;

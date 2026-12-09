@@ -32,14 +32,14 @@ export function Composer({ placeholder, onSend, autoFocus }: { placeholder: stri
   );
 }
 
-export function Messages({ thread, onAct }: { thread: Thread; onAct: Props['onAct'] }) {
+export function Messages({ thread, onAct, cont = false }: { thread: Thread; onAct: Props['onAct']; /** Follows a message from the same sender: no name. */ cont?: boolean }) {
   return (
     <ol className="messages">
       {thread.messages.map((m) => {
         const answered = m.actions.some((a) => a.chosen && !a.action);
         return (
           <li key={m.id}>
-            <span className="who dim mono">{m.author.kind === 'person' ? 'You' : m.author.kind === 'agent' ? m.author.name : authorTag(m.author)}</span>
+            {cont ? null : <span className="who dim mono">{m.author.kind === 'person' ? 'You' : m.author.kind === 'agent' ? m.author.name : authorTag(m.author)}</span>}
             {m.text ? <p><RichText text={m.text} /></p> : null}
             {m.actions.length ? (
               <div className="choices">

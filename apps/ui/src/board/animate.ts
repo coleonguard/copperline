@@ -37,3 +37,30 @@ export function cubicBezier(x1: number, y1: number, x2: number, y2: number): (t:
 
 export const GLIDE = cubicBezier(0.6, 0, 0.2, 1);
 export const SETTLE = cubicBezier(0.2, 0.8, 0.2, 1);
+
+/**
+ * When each new track starts drawing (ms), so a route traces out end to end instead of appearing at once.
+ * Segments are chained by shared endpoints, starting from a loose end; the whole drawing fits in about two seconds.
+ */
+export function routeDelays(tracks: Track[]): Map<string, number> {
+  const key = (x: number, y: number) => `${Math.round(x * 100)},${Math.round(y * 100)}`;
+  const at = new Map<string, Track[]>();
+  for (const t of tracks) for (const k of [key(t.x1_mm, t.y1_mm), key(t.x2_mm, t.y2_mm)]) at.set(k, [...(at.get(k) ?? []), t]);
+  const loose = (t: Track) => (at.get(key(t.x1_mm, t.y1_mm))!.length === 1 ? key(t.x1_mm, t.y1_mm) : at.get(key(t.x2_mm, t.y2_mm))!.length === 1 ? key(t.x2_mm, t.y2_mm) : null);
+  const used = new Set<string>();
+  const order: Track[] = [];
+  const starts = [...tracks.filter((t) => loose(t) !== null), ...tracks];
+  for (const first of starts) {
+    if (used.has(first.uuid)) continue;
+    let end = loose(first) ?? key(first.x1_mm, first.y1_mm);
+    let cur: Track | undefined = first;
+    while (cur) {
+      used.add(cur.uuid);
+      order.push(cur);
+      end = key(cur.x1_mm, cur.y1_mm) === end ? key(cur.x2_mm, cur.y2_mm) : key(cur.x1_mm, cur.y1_mm);
+      cur = at.get(end)?.find((t) => !used.has(t.uuid));
+    }
+  }
+  const step = Math.min(110, 1900 / Math.max(1, order.length));
+  return new Map(order.map((t, i) => [t.uuid, Math.round(i * step)]));
+}

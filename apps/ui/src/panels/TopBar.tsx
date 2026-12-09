@@ -16,14 +16,16 @@ interface Props {
   onConnect?: () => void;
   follow?: boolean;
   onFollow?: (on: boolean) => void;
+  /** The agent's call running right now, if any. */
+  working?: string | null;
 }
 
-export function TopBar({ project, mode, focus, history, connected, now_ms, onTakeOver, onHandBack, listening = false, agentName, agents = [], onConnect, follow = true, onFollow }: Props) {
+export function TopBar({ project, mode, focus, history, connected, now_ms, onTakeOver, onHandBack, listening = false, agentName, agents = [], onConnect, follow = true, onFollow, working = null }: Props) {
   const agent = history.find((c) => c.author.kind === 'agent')?.author;
   const known = agentName ?? (agent?.kind === 'agent' ? agent.name : null);
   const name = known ?? 'Agent';
   const active = !!focus && now_ms - focus.at_ms < 10_000;
-  const status = !connected ? 'Studio offline' : mode === 'takeover' ? `You have control · ${name} proposes` : active ? `${focus!.note} · ${name}`
+  const status = !connected ? 'Studio offline' : mode === 'takeover' ? `You have control · ${name} proposes` : active ? `${focus!.note} · ${name}` : working ? `${name} · ${working}`
     : listening ? `${name} listening` : known ? `${name} idle` : 'No agent connected yet';
   return (
     <header className="topbar">
@@ -31,7 +33,7 @@ export function TopBar({ project, mode, focus, history, connected, now_ms, onTak
       <span className="mut">{project?.name ?? '…'}</span>
       <span className="grow" />
       <span className="mut status" aria-live="polite">
-        <span className={`dot${(active || listening) && connected ? ' breath' : ''}${connected ? '' : ' off'}`} />
+        <span className={`dot${(active || listening || !!working) && connected ? ' breath' : ''}${connected ? '' : ' off'}`} />
         <span className="status-text">{status}</span>
       </span>
       {agents.length ? (

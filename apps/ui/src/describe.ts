@@ -51,6 +51,41 @@ export type TimelineItem =
   | { kind: 'thread'; thread: import('./types').Thread; at_ms: number }
   | { kind: 'message'; thread: import('./types').Thread; message: import('./types').Message; at_ms: number };
 
+export type ActivityItem = TimelineItem | { kind: 'work'; agent: string; calls: import('./types').ToolCall[]; changes: import('./types').Change[]; at_ms: number; end_ms: number; running: boolean };
+
+/**
+ * The Activity column, oldest first like a chat: changes, messages, and between them each stretch of an agent's
+ * tool calls gathered into one piece of work. A message or change in between, another agent, or a long pause
+ * starts a new piece.
+ */
+export function activity(history: import('./types').Change[], threads: import('./types').Thread[], tools: import('./types').ToolCall[] = []): ActivityItem[] {
+  const base = timeline(history, threads).reverse();
+  const calls = [...tools].sort((a, b) => a.started_ms - b.started_ms);
+  const out: ActivityItem[] = [];
+  let cur: Extract<ActivityItem, { kind: 'work' }> | null = null;
+  let i = 0;
+  // An edit the working agent made itself is part of its work, not a break in it.
+  const own = (it: ActivityItem | undefined): it is Extract<TimelineItem, { kind: 'change' }> =>
+    !!cur && it?.kind === 'change' && it.change.author.kind === 'agent' && it.change.author.name === cur.agent;
+  for (const c of calls) {
+    while (i < base.length && base[i]!.at_ms <= c.started_ms) {
+      const it = base[i++]!;
+      if (own(it)) { cur!.changes.push(it.change); continue; }
+      if (cur) { out.push(cur); cur = null; }
+      out.push(it);
+    }
+    if (cur && (cur.agent !== c.agent || c.started_ms - cur.end_ms > 90_000)) { out.push(cur); cur = null; }
+    cur ??= { kind: 'work', agent: c.agent, calls: [], changes: [], at_ms: c.started_ms, end_ms: c.started_ms, running: false };
+    cur.calls.push(c);
+    cur.end_ms = Math.max(cur.end_ms, c.started_ms + (c.ms ?? 0));
+    cur.running ||= c.state === 'running';
+  }
+  while (cur && i < base.length && own(base[i]) && base[i]!.at_ms <= cur.end_ms + 5000) cur.changes.push((base[i++] as Extract<TimelineItem, { kind: 'change' }>).change);
+  if (cur) out.push(cur);
+  while (i < base.length) out.push(base[i++]!);
+  return out;
+}
+
 /** Changes and conversations in one list, newest first. Open proposals are left out: they have their own cards. */
 export function timeline(history: import('./types').Change[], threads: import('./types').Thread[]): TimelineItem[] {
   const items: TimelineItem[] = [

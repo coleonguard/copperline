@@ -257,6 +257,7 @@ describe('agents and the person', () => {
     expect(calls[1]).toMatchObject({ agent: 'Claude Code', target: 'U6', addresses: ['part:U6'] });
     expect(calls[1]!.ms).toBeGreaterThanOrEqual(0);
     expect(calls[3]!.error).toMatch(/NOPE/);
+    expect(calls[5]).toMatchObject({ target: '1 edit', addresses: ['part:U6'] });
     const trying = got.find((e) => e.type === 'trying')!;
     expect(trying).toMatchObject({ agent: 'Claude Code', ops: [expect.objectContaining({ kind: 'move_part', ref: 'U6' })] });
     // A reload gets the recent calls back.
