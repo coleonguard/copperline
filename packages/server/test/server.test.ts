@@ -35,9 +35,9 @@ describe('server', () => {
     await new Promise((r) => ws.on('open', r));
     const types: string[] = [];
     const gotEvidence = new Promise<void>((resolve) => ws.on('message', (m) => {
-      const e = JSON.parse(String(m)) as { type: string; evidence?: { check: string } };
+      const e = JSON.parse(String(m)) as { type: string; evidence?: { check: string; stale: boolean } };
       types.push(e.type);
-      if (e.type === 'evidence' && e.evidence!.check === 'drc') resolve();
+      if (e.type === 'evidence' && e.evidence!.check === 'drc' && !e.evidence!.stale) resolve();
     }));
     const state = (await (await api('/api/state')).json()) as { board: { footprints: { ref: string; x_mm: number; y_mm: number; rot_deg: number }[] } };
     const u6 = state.board.footprints.find((f) => f.ref === 'U6')!;
@@ -49,6 +49,25 @@ describe('server', () => {
     const after = (await (await api('/api/state')).json()) as { evidence: { check: string; stale: boolean; verdict: string }[] };
     const drc = after.evidence.find((e) => e.check === 'drc')!;
     expect(drc.stale).toBe(false);
+    ws.close();
+  });
+
+  it('marks evidence stale on the stream before re-running it', async () => {
+    const ws = new WebSocket(s.url.replace('http', 'ws') + `/api/events?token=${s.token}`);
+    await new Promise((r) => ws.on('open', r));
+    const drc: boolean[] = [];
+    const fresh = new Promise<void>((resolve) => ws.on('message', (m) => {
+      const e = JSON.parse(String(m)) as { type: string; evidence?: { check: string; stale: boolean } };
+      if (e.type !== 'evidence' || e.evidence!.check !== 'drc') return;
+      drc.push(e.evidence!.stale);
+      if (!e.evidence!.stale) resolve();
+    }));
+    const state = (await (await api('/api/state')).json()) as { board: { footprints: { ref: string; x_mm: number; y_mm: number; rot_deg: number }[] } };
+    const u6 = state.board.footprints.find((f) => f.ref === 'U6')!;
+    await api('/api/ops', { author: { kind: 'person' }, summary: 'Move U6', ops: [{ kind: 'move_part', ref: 'U6', x_mm: u6.x_mm + 1, y_mm: u6.y_mm, rot_deg: u6.rot_deg }] });
+    await fresh;
+    expect(drc[0]).toBe(true);
+    expect(drc.at(-1)).toBe(false);
     ws.close();
   });
 

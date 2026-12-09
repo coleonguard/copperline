@@ -41,7 +41,10 @@ export function BoardView({ board, layer, selection, proposals, focus, onSelect,
   useEffect(() => { if (board) scene.current?.setBoard(board); }, [board]);
   useEffect(() => { scene.current?.setLayer(layer); }, [layer]);
   useEffect(() => { scene.current?.setSelection(selection); }, [selection]);
-  useEffect(() => { scene.current?.setProposals(proposals); }, [proposals]);
+  useEffect(() => {
+    scene.current?.setProposals(proposals);
+    host.current?.setAttribute('data-ghosts', String(proposals.length)); // for tests and assistive tooling
+  }, [proposals]);
   useEffect(() => { scene.current?.setFocus(focus); }, [focus]);
 
   useEffect(() => {

@@ -68,8 +68,10 @@ export async function startServer(opts: ServerOptions): Promise<Running> {
     running = (async () => {
       do {
         again = false;
-        const stale = (await currentEvidence(opts.dir, checks, store)).filter((v) => v.stale).map((v) => v.check);
-        await Promise.all(stale.map(async (id) => {
+        const staleViews = (await currentEvidence(opts.dir, checks, store)).filter((v) => v.stale);
+        // Tell clients first, so nobody reads the old verdict as current while the check runs.
+        for (const v of staleViews) broadcast({ type: 'evidence', evidence: v });
+        await Promise.all(staleViews.map(async ({ check: id }) => {
           const [view] = await runChecks(opts.dir, checks, store, [id]);
           if (view) broadcast({ type: 'evidence', evidence: view });
         }));

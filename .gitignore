@@ -5,3 +5,5 @@ __pycache__/
 .copperline-cache/
 coverage/
 .superpowers/
+apps/ui/test-results/
+apps/ui/playwright-report/
