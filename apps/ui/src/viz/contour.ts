@@ -47,7 +47,9 @@ export function fieldShade(f: Field, v: number): number {
     const top = Math.max(1, ...f.levels.map((l) => l.value));
     return Math.min(1, Math.max(0, Math.log(v / 0.5) / Math.log(top / 0.5)));
   }
-  return f.max > f.min ? Math.min(1, Math.max(0, (v - f.min) / (f.max - f.min))) : 0;
+  const t = f.max > f.min ? Math.min(1, Math.max(0, (v - f.min) / (f.max - f.min))) : 0;
+  // Distance from the antenna: what matters is close, so close is bright.
+  return f.kind === 'distance' ? 1 - t : t;
 }
 
 

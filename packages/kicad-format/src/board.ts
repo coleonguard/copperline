@@ -14,7 +14,18 @@ export interface Footprint {
 }
 export interface Track { uuid: string; x1_mm: number; y1_mm: number; x2_mm: number; y2_mm: number; width_mm: number; layer: string; net: string }
 export interface Via { uuid: string; x_mm: number; y_mm: number; size_mm: number; drill_mm: number; layers: string[]; net: string }
-export interface Zone { uuid: string; net: string; layer: string; outline: Pt[] }
+/** What a keep-out rule area allows (true) or forbids (false). */
+export interface Keepout { tracks: boolean; vias: boolean; pads: boolean; copperpour: boolean; footprints: boolean }
+export interface Zone {
+  uuid: string; net: string; layer: string; outline: Pt[];
+  /** Every copper layer the zone covers (`layer` is the first). */
+  layers: string[];
+  name?: string;
+  /** Set for rule areas (keep-outs); absent for copper pours. */
+  keepout?: Keepout;
+  /** The footprint a zone belongs to, for zones defined inside one. Its outline is in board coordinates. */
+  ref?: string;
+}
 export interface Board {
   layers: Layer[]; outline: Segment[]; footprints: Footprint[]; tracks: Track[];
   vias: Via[]; zones: Zone[]; nets: string[];
@@ -144,11 +155,24 @@ export function readBoard(text: string): Board {
     const [x_mm = 0, y_mm = 0] = at(v, 'at');
     return { uuid: arg(v, 'uuid') ?? '', x_mm, y_mm, size_mm: num(arg(v, 'size')), drill_mm: num(arg(v, 'drill')), layers: strings(child(v, 'layers')), net: arg(v, 'net') ?? '' };
   });
-  const zones: Zone[] = children(root, 'zone').map((z) => {
+  const readZone = (z: SList, ref?: string): Zone => {
     const pts = child(child(z, 'polygon') ?? z, 'pts');
-    const outline = (pts?.items.slice(1) ?? []).map((xy) => (xy as SList).items.slice(1).map((v) => Number(atomValue(v))) as Pt);
-    return { uuid: arg(z, 'uuid') ?? '', net: arg(z, 'net') ?? '', layer: arg(z, 'layer') ?? strings(child(z, 'layers'))[0] ?? '', outline };
-  });
+    const outline = (pts?.items.slice(1) ?? []).filter((xy): xy is SList => xy.kind === 'list' && head(xy) === 'xy')
+      .map((xy) => xy.items.slice(1).map((v) => Number(atomValue(v))) as Pt);
+    const layers = arg(z, 'layer') ? [arg(z, 'layer')!] : strings(child(z, 'layers'));
+    const ko = child(z, 'keepout');
+    const allowed = (k: string) => arg(ko!, k) !== 'not_allowed';
+    const name = arg(z, 'name');
+    return {
+      uuid: arg(z, 'uuid') ?? '', net: arg(z, 'net') ?? '', layer: layers[0] ?? '', outline, layers,
+      ...(name ? { name } : {}), ...(ref ? { ref } : {}),
+      ...(ko ? { keepout: { tracks: allowed('tracks'), vias: allowed('vias'), pads: allowed('pads'), copperpour: allowed('copperpour'), footprints: allowed('footprints') } } : {}),
+    };
+  };
+  const zones: Zone[] = [
+    ...children(root, 'zone').map((z) => readZone(z)),
+    ...children(root, 'footprint').flatMap((fp, i) => children(fp, 'zone').map((z) => readZone(z, footprints[i]!.ref))),
+  ];
   const nets = new Set<string>();
   for (const n of [...footprints.flatMap((f) => f.pads.map((p) => p.net)), ...tracks.map((t) => t.net), ...vias.map((v) => v.net), ...zones.map((z) => z.net)]) if (n) nets.add(n);
   return { layers, outline, footprints, tracks, vias, zones, nets: [...nets].sort() };

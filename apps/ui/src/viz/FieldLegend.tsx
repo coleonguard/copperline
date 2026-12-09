@@ -12,7 +12,9 @@ export function FieldLegend({ f }: { f: Field }) {
     const [r, g, b, a] = fieldColor(f, v);
     return `rgba(${r},${g},${b},${a.toFixed(3)}) ${i * 10}%`;
   });
-  const pos = (v: number) => `${Math.min(100, Math.max(0, fieldShade(f, v) * 100))}%`;
+  // Where a value sits along the ramp, left to right (the distance map shades backwards, so not by shade).
+  const along = (v: number) => (f.kind === 'magnetic' ? fieldShade(f, v) : hi > lo ? (v - lo) / (hi - lo) : 0);
+  const pos = (v: number) => `${Math.min(100, Math.max(0, along(v) * 100))}%`;
   return (
     <div className="field-legend">
       <div className="ramp" style={{ background: `linear-gradient(90deg, ${stops.join(', ')})` }}>
@@ -22,7 +24,7 @@ export function FieldLegend({ f }: { f: Field }) {
         {f.levels.map((l, i) => {
           // Labels closer than a sixth of the bar alternate rows so they do not run together.
           const prev = f.levels[i - 1];
-          const low = !!prev && fieldShade(f, l.value) - fieldShade(f, prev.value) < 1 / 6 && i % 2 === 1;
+          const low = !!prev && along(l.value) - along(prev.value) < 1 / 6 && i % 2 === 1;
           return <span key={l.value} className={low ? 'low' : ''} style={{ left: pos(l.value) }}>{l.label}</span>;
         })}
       </div>

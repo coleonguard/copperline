@@ -61,7 +61,7 @@ class Contract:
                     self.assertEqual(xs, sorted(xs), "the x axis runs forward")
         f = r.get("field")
         if f:
-            self.assertIn(f["unit"], ("°C", "mT"))
+            self.assertIn(f["unit"], ("°C", "mT", "mV"))
             for layer in f["layers"]:
                 self.assertEqual(len(layer["values"]), f["rows"] * f["cols"], layer["name"])
                 vals = [v for v in layer["values"] if v is not None]
@@ -192,3 +192,53 @@ class ThermalTest(unittest.TestCase, Contract):
         y = f["y0_mm"] + (i // f["cols"] + 0.5) * f["cell_mm"]
         self.assertLess(abs(x - 128.5) + abs(y - 110.7), 12)
         self.assertTrue(all("x_mm" in i for i in r["items"] if i["message"].startswith("Hot spot")))
+
+
+class RailTerminalsTest(unittest.TestCase):
+    """Who feeds and who draws from each rail, from the board's power tree (no tools needed)."""
+
+    def test_sources_and_sinks_per_rail(self) -> None:
+        sys.path.insert(0, str(ROOT / "workers" / "talos"))
+        import rails
+        fields = [
+            {"name": "PI_REG", "ref": "BT1", "value": "/BATT_RAW@2.2V input"},
+            {"name": "PI_REG", "ref": "Q1", "value": "/BATT_RAW > /VBAT pass r=60m"},
+            {"name": "PI_REG", "ref": "U5", "value": "/VBAT > /V3V3 buck-boost 85% 400mA"},
+            {"name": "PI_LOAD", "ref": "U1", "value": "/V3V3=153mA"},
+            {"name": "PI_LOAD", "ref": "U9", "value": "/V3V3=0.5mA"},
+            {"name": "PI_THERMAL", "ref": "U5", "value": "p=0.09W"},
+        ]
+        balance = [{"id": "BT1", "i_in": 0.3, "i_out": 0.3}, {"id": "Q1", "i_in": 0.3, "i_out": 0.3},
+                   {"id": "U5", "i_in": 0.3, "i_out": 0.1535}]
+        t = {n["net"]: n for n in rails.terminals(fields, balance)}
+        self.assertEqual(sorted(t), ["/BATT_RAW", "/V3V3", "/VBAT"])
+        self.assertEqual(t["/BATT_RAW"]["sources"], ["BT1"])
+        self.assertEqual(t["/BATT_RAW"]["sinks"], [{"ref": "Q1", "a": 0.3}])
+        self.assertEqual(t["/VBAT"]["sources"], ["Q1"])
+        self.assertEqual(t["/V3V3"]["sources"], ["U5"])
+        self.assertEqual(t["/V3V3"]["sinks"], [{"ref": "U1", "a": 0.153}, {"ref": "U9", "a": 0.0005}])
+
+
+@unittest.skipUnless(has_tool(KISI) and has_tool("~/.cache/talos-tools/KiCad_Thermal_Sim")
+                     and has_tool("~/Applications/KiCad/KiCad.app"), "kisi, KiCad or Thermal Sim not installed")
+class RailsTest(unittest.TestCase, Contract):
+    def test_drop_map_per_rail_against_kisi(self) -> None:
+        r = run("rails.py")
+        self.check_contract(r)
+        self.assertIn(r["verdict"], ("pass", "fail"))
+        f = r["field"]
+        self.assertEqual((f["kind"], f["unit"]), ("voltage", "mV"))
+        self.assertEqual([l["name"] for l in f["layers"]], ["top", "bottom"])
+        self.assertGreaterEqual(f["min"], 0, "drop is measured from each rail's source, never negative")
+        rows = {row[0]: row for row in r["table"]["rows"]}
+        cols = r["table"]["columns"]
+        self.assertIn("/VSYS", rows)
+        # The map's worst drop on /VSYS lands within a factor of two of kisi's own IR drop (53.9 mV).
+        ours = rows["/VSYS"][cols.index("Drop mV")]
+        kisi = rows["/VSYS"][cols.index("kisi mV")]
+        self.assertAlmostEqual(kisi, 53.9, delta=0.5)
+        self.assertLess(abs(ours - kisi), kisi, f"map {ours} mV against kisi {kisi} mV")
+        # Copper of a rail has a value; the board between rails has none.
+        top = f["layers"][0]["values"]
+        self.assertTrue(any(v is None for v in top) and any(v for v in top))
+        self.assertTrue(all(n for n in r["table"]["nets"]))

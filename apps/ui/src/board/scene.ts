@@ -237,7 +237,7 @@ export class BoardScene {
       const layer = new Container();
       const tint = layerTint(name);
       const g = new Graphics();
-      for (const z of board.zones.filter((z) => z.layer === name && z.outline.length > 2)) {
+      for (const z of board.zones.filter((z) => !z.keepout && z.layer === name && z.outline.length > 2)) {
         g.poly(z.outline.flat()).fill({ color: tint, alpha: 0.05 }).stroke({ width: 1, color: tint, alpha: 0.18, pixelLine: true });
       }
       for (const t of board.tracks) if (t.layer === name) g.moveTo(t.x1_mm, t.y1_mm).lineTo(t.x2_mm, t.y2_mm).stroke({ width: t.width_mm, color: tint, cap: 'round' });
@@ -334,7 +334,8 @@ export class BoardScene {
     sprite.position.set(f.x0_mm, f.y0_mm);
     sprite.scale.set(f.cell_mm);
     this.fieldC.addChild(sprite);
-    this.fieldSegs = f.levels.map((level) => ({ level, segs: contour(f, name, level.value) })).filter((c) => c.segs.length);
+    // Contours need area to read; on a rail's thin tracks they break into stray labels, so the legend carries the levels.
+    this.fieldSegs = f.kind === 'voltage' ? [] : f.levels.map((level) => ({ level, segs: contour(f, name, level.value) })).filter((c) => c.segs.length);
   }
 
   private drawMarks(): void {

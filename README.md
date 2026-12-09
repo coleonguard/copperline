@@ -73,6 +73,17 @@ so history is ordinary git.
     `copperline/checks.json` (`thermal`, `magnet`). Tools: `KISI_MJS`, `COPPERLINE_KICAD_PYTHON`,
     `COPPERLINE_THERMAL_SIM`, `COPPERLINE_KPY_SITE`, `COPPERLINE_SIM_PYTHON` (defaults under
     `~/.cache/talos-tools`). A missing tool gives **unknown**, never pass.
+- **Rails** and **Antenna**, two more board overlays:
+  - Rails: kisi's power tree gives each regulator, switch and load its current. `workers/talos/rails_field.py`
+    reuses Thermal Sim's copper mapper, holds each rail's source pads at 0 V, draws each load's current from
+    its pads and solves the copper. The map shades each rail's copper by how far it sags below its source;
+    the table puts our drop next to kisi's. On TL-SN-002 /VSYS (0.15 mm track) is worst at 60.5 mV
+    (2.75 % of 2.2 V; kisi 53.9 mV), under the 3 % limit (`rails.max_drop_pct`). The grid is 0.025 mm
+    (`rails.res_mm`): coarser grids read thin tracks narrow (90 mV at 0.1 mm). Ground return is not mapped.
+  - Antenna: keep-out zones named "antenna" are the clear area. Copper, vias or other parts' pads inside
+    one fail; large parts (courtyard ≥ 20 mm²) within 10 mm need a bench check, because a screw or a metal
+    can there detunes it. The map fades out from the module's own keep-out with rings at 5, 10 and 15 mm.
+    On TL-SN-002: needs bench, for H1 (mounting hole, 0.8 mm) and JP2 (5.6 mm).
 - **3D** on the view switch. `kicad-cli pcb export glb` builds the board with every part's model from
   KiCad's bundled 3D library (about 5 s, cached by a hash of the board). Click a part to select it.
   Parts whose footprint names no model, or a model KiCad doesn't ship, show as grey boxes the size of

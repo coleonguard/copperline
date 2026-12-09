@@ -154,3 +154,38 @@ describe('fieldColor', () => {
     expect([r, g, b]).toEqual([236, 236, 236]);
   });
 });
+
+describe('distance and voltage maps', () => {
+  const base = { x0_mm: 0, y0_mm: 0, cell_mm: 1, rows: 1, cols: 1, layers: [], levels: [], note: '', shapes: [] };
+  it('brightens toward the antenna, fading out by the last ring', async () => {
+    const { fieldShade, fieldColor } = await import('../src/viz/contour');
+    const f = { ...base, kind: 'distance', unit: 'mm', min: 0, max: 15 } as never;
+    expect(fieldShade(f, 0)).toBe(1);
+    expect(fieldShade(f, 15)).toBe(0);
+    expect(fieldShade(f, 5)).toBeGreaterThan(fieldShade(f, 10));
+    expect(fieldColor(f, 0).slice(0, 3)).toEqual([236, 236, 236]);
+  });
+  it('shades a rail brighter where it sags more, in white', async () => {
+    const { fieldShade, fieldColor } = await import('../src/viz/contour');
+    const f = { ...base, kind: 'voltage', unit: 'mV', min: 0, max: 60 } as never;
+    expect(fieldShade(f, 60)).toBe(1);
+    expect(fieldShade(f, 0)).toBe(0);
+    expect(fieldColor(f, 30).slice(0, 3)).toEqual([236, 236, 236]);
+  });
+  it('writes mV and % without SI prefixes', () => {
+    expect(fmtSi(60.5, 'mV')).toBe('60.5 mV');
+    expect(fmtSi(2.75, '%')).toBe('2.75 %');
+  });
+});
+
+describe('headlines for rails and antenna', () => {
+  const view = (check: string, metrics: Record<string, { value: number; unit: string; better: 'lower' | 'higher' }>) =>
+    ({ check, metrics, title: check, stale: false, regressions: [], verdict: 'pass', items: [], assumptions: [], inputs_hash: '', ran_ms: 0, duration_ms: 0 }) as never;
+  it('says the worst rail drop and the nearest large part', async () => {
+    const { headline } = await import('../src/describe');
+    expect(headline(view('rails', { worst_drop_pct: { value: 2.75, unit: '%', better: 'lower' }, worst_drop_mv: { value: 60.5, unit: 'mV', better: 'lower' } })))
+      .toEqual({ value: '60.5', unit: 'mV worst rail drop' });
+    expect(headline(view('antenna', { nearest_large_mm: { value: 0.8, unit: 'mm', better: 'higher' }, copper_in_keepout: { value: 0, unit: '', better: 'lower' } })))
+      .toEqual({ value: '0.8', unit: 'mm to nearest large part' });
+  });
+});

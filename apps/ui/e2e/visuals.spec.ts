@@ -60,6 +60,19 @@ test('results as pictures, on the board, and the board in 3D', async ({ page }) 
   await expect(page.locator('.board-canvas')).toHaveAttribute('data-field', 'magnetic');
   await expect(page.getByRole('img', { name: /Against distance/ })).toBeVisible();
   await shot(page, '13-magnet-field');
+
+  // Rails: each rail's copper shaded by how far it sags below its source; the worst rail first in the table.
+  await expect(page.getByRole('tab', { name: /Rails \d/ })).toBeVisible({ timeout: 120_000 });
+  await page.getByRole('tab', { name: /Rails/ }).click();
+  await expect(page.locator('.board-canvas')).toHaveAttribute('data-field', 'voltage');
+  await expect(page.locator('.drawer-body')).toContainText('/VSYS');
+  await shot(page, '18-rail-voltage-drop');
+
+  // Antenna: distance from the module's antenna, rings at 5/10/15 mm, large parts close to it.
+  await page.getByRole('tab', { name: /Antenna/ }).click();
+  await expect(page.locator('.board-canvas')).toHaveAttribute('data-field', 'distance');
+  await expect(page.locator('.drawer-body')).toContainText('H1');
+  await shot(page, '19-antenna-clearance');
   await page.keyboard.press('Escape');
   await expect.poll(() => marks(page)).toBe(0);
 

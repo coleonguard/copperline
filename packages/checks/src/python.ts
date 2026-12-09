@@ -55,5 +55,7 @@ export const power = pythonAdapter('power', 'Power', talos('power.py'), [CHECKS_
 const BOARD = /^[^/]+\.kicad_pcb$/;
 /** Reads the board: moving a part or a track makes it stale. */
 export const thermal = pythonAdapter('thermal', 'Thermal', talos('thermal.py'), [CHECKS_CONFIG, BOARD, /^[^/]+\.kisi\.json$/], [talos('thermal.py'), talos('thermal_field.py'), talos('common.py')]);
+/** Voltage drop along each rail: reads the board and its power tree. */
+export const rails = pythonAdapter('rails', 'Rails', talos('rails.py'), [CHECKS_CONFIG, BOARD, /^[^/]+\.kisi\.json$/], [talos('rails.py'), talos('rails_field.py'), talos('thermal.py'), talos('common.py')]);
 export const magnet = pythonAdapter('magnet', 'Magnet', talos('magnet.py'), [CHECKS_CONFIG, BOARD], [talos('magnet.py'), talos('common.py')]);
 export const stock = pythonAdapter('stock', 'Stock', talos('stock.py'), [CHECKS_CONFIG, 'intended-netlist.json', 'sourcing/jlc-parts.csv', 'sourcing/jlc-stock.json'], [talos('stock.py'), talos('common.py')]);

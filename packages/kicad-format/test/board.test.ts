@@ -78,4 +78,15 @@ describe('readBoard', () => {
     expect(board.zones[0]!.net).toBe('/GND');
     expect(board.zones[0]!.outline).toHaveLength(4);
   });
+
+  it('reads keep-out rule areas, named, on every layer they cover, including those inside footprints', () => {
+    const board_ = board.zones.find((z) => z.name === 'antenna keepout (ESP32-H2-MINI-1)')!;
+    expect(board_.layers).toEqual(['F.Cu', 'B.Cu']);
+    expect(board_.keepout).toEqual({ tracks: false, vias: false, pads: true, copperpour: false, footprints: true });
+    const module = board.zones.find((z) => z.name === 'Antenna')!;
+    expect(module.ref).toBe('U1');
+    expect(module.keepout!.pads).toBe(false);
+    expect(Math.min(...module.outline.map((p) => p[0]))).toBeCloseTo(106.9, 3);
+    expect(board.zones.find((z) => z.net === '/GND')!.keepout).toBeUndefined();
+  });
 });

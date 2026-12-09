@@ -46,6 +46,8 @@ export function headline(v: EvidenceView): { value: string; unit: string } {
   if (v.check === 'power' && m.sleep_ua) return { value: n(m.sleep_ua.value, 1), unit: 'µA asleep' };
   if (v.check === 'thermal' && m.hottest_tj_c) return { value: n(m.hottest_tj_c.value, 1), unit: '°C hottest part' };
   if (v.check === 'magnet' && m.close_gap_mm) return { value: n(m.close_gap_mm.value, 1), unit: 'mm door gap closes' };
+  if (v.check === 'rails' && m.worst_drop_mv) return { value: n(m.worst_drop_mv.value, 1), unit: 'mV worst rail drop' };
+  if (v.check === 'antenna' && m.nearest_large_mm) return { value: n(m.nearest_large_mm.value, 1), unit: 'mm to nearest large part' };
   if (v.check === 'stock' && m.parts_short) return { value: String(m.parts_short.value), unit: 'parts short' };
   const first = Object.entries(m)[0];
   return first ? { value: n(first[1].value), unit: first[1].unit || first[0] } : { value: '—', unit: '' };

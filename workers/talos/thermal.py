@@ -35,24 +35,33 @@ def unknown(why: str, fix: str) -> int:
     return common.emit("unknown", {}, [{"severity": "warning", "message": why}], [fix])
 
 
-def field_map(board: pathlib.Path, heat: dict, ambient: float, h: float) -> tuple[dict | None, str | None]:
+def run_kicad_python(script: str, job: dict, timeout: int = 600) -> tuple[dict | None, str | None]:
+    """Run a worker under KiCad's own Python (it has pcbnew, numpy and scipy) with Thermal Sim importable."""
     py = path("COPPERLINE_KICAD_PYTHON", KICAD_APP + "/Frameworks/Python.framework/Versions/Current/bin/python3")
     sim = path("COPPERLINE_THERMAL_SIM", TOOLS + "/KiCad_Thermal_Sim")
     site = path("COPPERLINE_KPY_SITE", TOOLS + "/kpy-site")
     if not py.exists() or not (sim / "thermal_solver.py").exists():
-        return None, "KiCad Thermal Sim or KiCad's Python not found: no temperature map"
+        return None, "KiCad Thermal Sim or KiCad's Python not found"
     env = {**os.environ, "THERMALSIM_HEADLESS": "1", "PYTHONNOUSERSITE": "1", "PYTHONPATH": str(site)}
-    job = {"board": str(board), "thermal_sim": str(sim), "heat_w": heat, "ambient_c": ambient, "h_w_m2k": h,
-           "res_mm": 0.3, "out_cell_mm": 0.6}
     # KiCad's Python is universal: started from an x86_64 (Rosetta) Python it runs as x86_64 and cannot load
     # an arm64 numpy. On Apple silicon, ask for arm64.
     arm = sys.platform == "darwin" and subprocess.run(["sysctl", "-n", "hw.optional.arm64"], capture_output=True,
                                                        text=True).stdout.strip() == "1"
-    p = subprocess.run((["/usr/bin/arch", "-arm64"] if arm else []) + [str(py), os.path.join(os.path.dirname(os.path.abspath(__file__)), "thermal_field.py")],
-                       input=json.dumps(job), capture_output=True, text=True, env=env, timeout=600)
+    p = subprocess.run((["/usr/bin/arch", "-arm64"] if arm else []) + [str(py), os.path.join(os.path.dirname(os.path.abspath(__file__)), script)],
+                       input=json.dumps({**job, "thermal_sim": str(sim)}), capture_output=True, text=True, env=env, timeout=timeout)
     if p.returncode != 0:
-        return None, "Thermal Sim failed: " + (p.stderr.strip().splitlines() or ["no output"])[-1]
+        return None, f"{script} failed: " + (p.stderr.strip().splitlines() or ["no output"])[-1]
     return json.loads(p.stdout), None
+
+
+def field_map(board: pathlib.Path, heat: dict, ambient: float, h: float) -> tuple[dict | None, str | None]:
+    out, err = run_kicad_python("thermal_field.py", {"board": str(board), "heat_w": heat, "ambient_c": ambient,
+                                                     "h_w_m2k": h, "res_mm": 0.3, "out_cell_mm": 0.6})
+    if err and "not found" in err:
+        return None, err + ": no temperature map"
+    if err:
+        return None, err.replace("thermal_field.py failed", "Thermal Sim failed")
+    return out, None
 
 
 def main() -> int:

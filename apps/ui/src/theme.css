@@ -132,12 +132,15 @@ button { font: inherit; color: inherit; }
 
 /* Results drawer */
 .drawer { flex: none; border-top: 1px solid #16181B; display: flex; flex-direction: column; overflow: hidden; background: #08090A; }
-.drawer-tabs { flex: none; display: flex; align-items: center; gap: 4px; padding: 10px 16px; border-bottom: 1px solid #16181B; }
-.drawer-tabs button[role=tab] { display: inline-flex; align-items: center; gap: 8px; background: none; border: 0; border-radius: 6px; padding: 6px 10px; color: #7D828A; cursor: pointer; font: inherit; }
+.drawer-tabs { flex: none; display: flex; align-items: center; gap: 2px; padding: 10px 12px; border-bottom: 1px solid #16181B; overflow-x: auto; scrollbar-width: none; }
+.drawer-tabs::-webkit-scrollbar { display: none; }
+.drawer-tabs button[role=tab] { flex: none; display: inline-flex; align-items: center; gap: 7px; background: none; border: 0; border-radius: 6px; padding: 6px 8px; white-space: nowrap; color: #7D828A; cursor: pointer; font: inherit; }
 .drawer-tabs button[role=tab]:hover { color: #9A9EA5; } .drawer-tabs button.on { color: #ECECEC; background: #121417; }
 .drawer-tabs .close { margin-left: auto; font-size: 11.5px; }
 .pip { width: 6px; height: 6px; border-radius: 50%; background: #4A4E54; flex: none; } .pip.ok { background: #7ACB98; } .pip.bad { background: #E5675F; } .pip.warn { background: #D9B76E; } .pip.dim { background: #4A4E54; }
 .drawer-body { flex: 1; overflow-y: auto; padding: 16px 20px 22px; display: flex; flex-direction: column; gap: 14px; }
+/* The body scrolls; its blocks keep their height (a table must not shrink and hide its rows). */
+.drawer-body > * { flex-shrink: 0; }
 .drawer-body .bar { align-items: center; }
 .drawer-body .note { padding: 10px 12px; border: 1px solid #1E2024; border-radius: 8px; }
 .findings-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }

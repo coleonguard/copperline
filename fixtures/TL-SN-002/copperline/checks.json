@@ -9,6 +9,9 @@
   "power": {
     "model": "power_budget_sn2"
   },
+  "rails": {
+    "max_drop_pct": 3
+  },
   "thermal": {
     "ambient_c": 25,
     "margin_k": 10
@@ -22,7 +25,7 @@
     "range_mt": 133,
     "min_close_gap_mm": 5,
     "magnet": {
-      "label": "block 20 × 5 × 3 mm",
+      "label": "block 20 \u00d7 5 \u00d7 3 mm",
       "shape": "block",
       "dims_mm": [
         20,
@@ -31,6 +34,15 @@
       ],
       "grade": "N35"
     }
+  },
+  "antenna": {
+    "near_mm": 10,
+    "rings_mm": [
+      5,
+      10,
+      15
+    ],
+    "large_mm2": 20
   },
   "stock": {
     "build_qty": 5

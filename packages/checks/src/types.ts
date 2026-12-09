@@ -11,13 +11,14 @@ export interface ChartPoint { x: number; y: number; label: string }
 export interface ChartPanel { unit: 'V' | 'A' | 'mT'; series: { name: string; points: [number, number][] }[]; marks: ChartPoint[] }
 export interface Chart { row: number; x_unit: 's' | 'mm'; panels: ChartPanel[] }
 /**
- * A scalar map in board millimetres (temperature on each copper layer, a magnet's field in the board plane):
+ * A scalar map in board millimetres (temperature on each copper layer, a magnet's field in the board plane, the
+ * distance from the antenna, a rail's voltage drop):
  * `values` are row-major, `rows` x `cols` cells of `cell_mm` from (x0_mm, y0_mm); null where there is no reading.
  * `levels` are the contour lines worth drawing; `shapes` are things the map is about that are not on the board.
  */
 export interface Field {
-  kind: 'temperature' | 'magnetic';
-  unit: '°C' | 'mT';
+  kind: 'temperature' | 'magnetic' | 'distance' | 'voltage';
+  unit: '°C' | 'mT' | 'mm' | 'mV';
   x0_mm: number;
   y0_mm: number;
   cell_mm: number;
