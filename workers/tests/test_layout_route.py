@@ -5,7 +5,7 @@ import unittest
 from layout_board import LAYOUT, board, pad, part, run
 
 sys.path.insert(0, str(LAYOUT))
-from common import islands  # noqa: E402
+from layoutlib import islands  # noqa: E402
 from route import violations  # noqa: E402
 
 S = {"clearance_mm": 0.2, "track_mm": 0.25, "via_mm": 0.6, "drill_mm": 0.3, "edge_mm": 0.3, "grid_mm": 0.1}

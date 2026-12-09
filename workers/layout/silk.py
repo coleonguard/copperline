@@ -13,7 +13,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import as_list, emit, inside_outline, pad_box, r4, read_input  # noqa: E402
+from layoutlib import as_list, emit, inside_outline, pad_box, r4, read_input  # noqa: E402
 
 CLEAR_MM = 0.15
 CHAR_W = 0.72  # of the text height, Kicad's stroke font with spacing

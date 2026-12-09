@@ -20,7 +20,7 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import as_list, box_dist, emit, outline_box, pad_box, pad_layers, plane_nets, r4, read_input, rotate  # noqa: E402
+from layoutlib import as_list, box_dist, emit, outline_box, pad_box, pad_layers, plane_nets, r4, read_input, rotate  # noqa: E402
 import place_opt  # noqa: E402  (vendored, byte-identical to Talos)
 
 CHUNKS = 40

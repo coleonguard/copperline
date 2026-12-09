@@ -25,7 +25,7 @@ import time
 from array import array
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import (as_list, net_rule, box_dist, emit, inside_outline, open_pairs, outline_box, pad_box, pad_layers,
+from layoutlib import (as_list, net_rule, box_dist, emit, inside_outline, open_pairs, outline_box, pad_box, pad_layers,
                     plane_nets, r4, read_input, seg_point_dist, seg_seg_dist, track_op)
 
 LAYERS = ("F.Cu", "B.Cu")
