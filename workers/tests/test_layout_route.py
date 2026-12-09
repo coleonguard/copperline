@@ -114,6 +114,15 @@ class Route(unittest.TestCase):
         for v in vias:
             self.assertFalse(3 - 0.3 < v["x_mm"] < 9.5 + 0.3, v)
 
+    def test_pads_that_share_a_number_are_still_separate_copper(self):
+        # A tactile switch: two pads numbered 2, joined only through the part, as KiCad counts them (not jumpers).
+        sw = part("SW1", 10, 5, [pad(2, "A", 8, 3), pad(2, "A", 8, 7), pad(1, "B", 12, 3), pad(1, "B", 12, 7)], w=5, h=5)
+        b = board([sw])
+        self.assertEqual(len(islands(b, "A")), 2)
+        _, res = run("route.py", {"board": b, "settings": S, "scope": {"nets": ["A"]}})
+        self.assertEqual(res["score"]["routed"], 1)
+        self.assertEqual(len(islands(apply(b, res["ops"]), "A")), 1)
+
     def test_same_input_same_result(self):
         b = two_resistors()
         self.assertEqual(run("route.py", {"board": b, "settings": S})[1]["ops"], run("route.py", {"board": b, "settings": S})[1]["ops"])

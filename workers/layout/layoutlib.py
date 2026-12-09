@@ -143,11 +143,19 @@ class UF:
         self.p[self.find(a)] = self.find(b)
 
 
+def pad_key(f, k: int) -> str:
+    """A name for the k-th pad of a footprint: REF.NUMBER, with the pad's place when the number repeats (a switch's
+    two pads 2 are separate copper to KiCad unless the footprint makes them jumpers)."""
+    p = f["pads"][k]
+    same = [i for i, q in enumerate(f["pads"]) if q["number"] == p["number"]]
+    return f"{f['ref']}.{p['number']}" + (f"#{same.index(k) + 1}" if len(same) > 1 else "")
+
+
 def islands(board, net: str, tracks=None, vias=None) -> list[list[tuple[str, dict]]]:
     """The pads of a net grouped by what already connects them (tracks, vias, touching pads)."""
     tracks = board["tracks"] if tracks is None else tracks
     vias = board["vias"] if vias is None else vias
-    pads = [(f"{f['ref']}.{p['number']}", p) for f in board["footprints"] for p in f["pads"] if p["net"] == net]
+    pads = [(pad_key(f, k), p) for f in board["footprints"] for k, p in enumerate(f["pads"]) if p["net"] == net]
     ts = [t for t in tracks if t["net"] == net]
     vs = [v for v in vias if v["net"] == net]
     uf = UF()
