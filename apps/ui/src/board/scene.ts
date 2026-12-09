@@ -593,15 +593,15 @@ export class BoardScene {
     const c = new Container();
     const g = new Graphics();
     for (const m of board.marks ?? []) g.rect(m.x0_mm, m.y0_mm, m.x1_mm - m.x0_mm, m.y1_mm - m.y0_mm);
-    g.stroke({ width: 1, color: C.label, alpha: 0.4, pixelLine: true });
+    g.stroke({ width: 1, color: C.label, alpha: 0.6, pixelLine: true });
     c.addChild(g);
     for (const m of board.marks ?? []) {
       if (!m.label) continue;
       const t = new Text({ text: m.label, style: { fontFamily: 'JetBrains Mono', fontSize: 48, fill: C.label } });
       t.anchor.set(0.5, 0);
-      t.scale.set(0.6 / 48);
-      t.position.set((m.x0_mm + m.x1_mm) / 2, m.y0_mm + 0.2);
-      t.alpha = 0.6;
+      t.scale.set(1.0 / 48);
+      t.position.set((m.x0_mm + m.x1_mm) / 2, m.y0_mm + 0.3);
+      t.alpha = 0.75;
       c.addChild(t);
     }
     return c;
