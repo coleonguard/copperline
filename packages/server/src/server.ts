@@ -6,7 +6,7 @@ import { homedir } from 'node:os';
 import { basename, extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ALL_CHECKS, currentEvidence, EvidenceStore, runChecks, type CheckAdapter, type EvidenceView } from '@copperline/checks';
-import { Project, type Author, type EngineEvent, type Mode, type Op } from '@copperline/engine';
+import { Project, type ActionInput, type Anchor, type Author, type EngineEvent, type Mode, type Op } from '@copperline/engine';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { authorised, localHost, newToken } from './auth.js';
 import { schematicSvg } from './schematic.js';
@@ -23,7 +23,7 @@ export interface ServerOptions {
   checks?: CheckAdapter[];
 }
 export interface Running { url: string; token: string; project: Project; close(): Promise<void> }
-export type StreamEvent = EngineEvent | { type: 'evidence'; evidence: EvidenceView };
+export type StreamEvent = EngineEvent | { type: 'evidence'; evidence: EvidenceView } | { type: 'listening'; listening: boolean };
 
 const DEFAULT_UI = fileURLToPath(new URL('../../../apps/ui/dist/', import.meta.url));
 const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml',
@@ -49,6 +49,28 @@ function parseAuthor(a: unknown): Author {
   if (x?.kind === 'person') return { kind: 'person' };
   if (x?.kind === 'agent' && typeof x.name === 'string' && x.name.trim()) return { kind: 'agent', name: x.name.trim().slice(0, 80) };
   throw new HttpError(400, 'author must be {kind:"person"} or {kind:"agent", name}');
+}
+
+function parseAnchor(a: unknown): Anchor {
+  if (a === null || a === undefined) return null;
+  const x = a as Record<string, unknown>;
+  const num = (k: string) => (typeof x[k] === 'number' && Number.isFinite(x[k]) ? { [k]: x[k] as number } : {});
+  if (typeof x.check === 'string' && typeof x.item === 'number') {
+    return { check: x.check, item: x.item, ...(typeof x.ref === 'string' ? { ref: x.ref } : {}), ...num('x_mm'), ...num('y_mm') };
+  }
+  if (typeof x.ref === 'string') return { ref: x.ref };
+  if (typeof x.x_mm === 'number' && typeof x.y_mm === 'number') return { x_mm: x.x_mm, y_mm: x.y_mm };
+  throw new HttpError(400, 'anchor must be null, {ref}, {x_mm, y_mm} or {check, item}');
+}
+
+function parseActions(a: unknown): ActionInput[] {
+  if (a === undefined || a === null) return [];
+  if (!Array.isArray(a)) throw new HttpError(400, 'actions must be a list');
+  return a.map((x: { label?: unknown; ops?: unknown; summary?: unknown }) => ({
+    label: String(x.label ?? ''),
+    ...(Array.isArray(x.ops) ? { ops: x.ops as Op[] } : {}),
+    ...(typeof x.summary === 'string' ? { summary: x.summary } : {}),
+  }));
 }
 
 export async function startServer(opts: ServerOptions): Promise<Running> {
@@ -93,13 +115,22 @@ export async function startServer(opts: ServerOptions): Promise<Running> {
   });
   await project.checkOutside();
 
+  // How many agents are waiting on /api/activity right now; the UI shows "listening".
+  let waits = 0;
+  const setWaits = (d: number): void => {
+    const before = waits > 0;
+    waits += d;
+    if (before !== waits > 0) broadcast({ type: 'listening', listening: waits > 0 });
+  };
+
   const state = async () => ({
     project: { name: basename(project.pcbFile, '.kicad_pcb'), dir: opts.dir },
     mode: project.mode(), board: project.board(), history: project.history(), outside: project.pendingOutside() ?? null,
+    threads: project.threads(), listening: waits > 0,
     evidence: await currentEvidence(opts.dir, checks, store),
   });
 
-  const routes = async (req: IncomingMessage, res: ServerResponse, path: string): Promise<void> => {
+  const routes = async (req: IncomingMessage, res: ServerResponse, path: string, query: URLSearchParams): Promise<void> => {
     const post = req.method === 'POST';
     let m: RegExpExecArray | null;
     if (!post && path === '/api/state') return send(res, 200, await state());
@@ -126,9 +157,29 @@ export async function startServer(opts: ServerOptions): Promise<Running> {
       for (const v of views) broadcast({ type: 'evidence', evidence: v });
       return send(res, 200, views);
     }
+    if (post && path === '/api/threads') {
+      const b = await body(req);
+      return send(res, 200, await project.comment(parseAuthor(b.author), parseAnchor(b.anchor), String(b.text ?? '')));
+    }
+    if (post && (m = /^\/api\/threads\/([\w-]+)\/(messages|act|resolve)$/.exec(path))) {
+      const b = await body(req);
+      if (m[2] === 'messages') return send(res, 200, await project.say(m[1]!, parseAuthor(b.author), String(b.text ?? ''), parseActions(b.actions)));
+      if (m[2] === 'act') return send(res, 200, await project.act(m[1]!, String(b.message), Number(b.index)));
+      return send(res, 200, await project.resolve(m[1]!, b.resolved !== false));
+    }
+    if (!post && path === '/api/activity') {
+      const after = Number(query.get('after') ?? 0);
+      const wait_ms = Math.min(Math.max(Number(query.get('wait_ms') ?? 0), 0), 55_000);
+      setWaits(1);
+      try {
+        const activity = await project.waitForActivity(after, wait_ms);
+        return send(res, 200, { seq: project.activitySeq(), activity });
+      } finally { setWaits(-1); }
+    }
     if (post && path === '/api/focus') {
       const b = await body(req);
       project.focus(String(b.note ?? '').slice(0, 200), {
+        ...(typeof b.check === 'string' ? { check: b.check } : {}), ...(typeof b.item === 'number' ? { item: b.item } : {}),
         ...(typeof b.ref === 'string' ? { ref: b.ref } : {}),
         ...(typeof b.x_mm === 'number' ? { x_mm: b.x_mm } : {}), ...(typeof b.y_mm === 'number' ? { y_mm: b.y_mm } : {}),
       });
@@ -144,7 +195,7 @@ export async function startServer(opts: ServerOptions): Promise<Running> {
         if (!localHost(req)) throw new HttpError(403, 'studio answers on 127.0.0.1 only');
         if (url.pathname.startsWith('/api/')) {
           if (!authorised(req, token)) throw new HttpError(401, 'missing or wrong token');
-          return await routes(req, res, url.pathname);
+          return await routes(req, res, url.pathname, url.searchParams);
         }
         // Static UI. The page itself carries no data; the API behind it needs the token.
         const rel = normalize(url.pathname).replace(/^(\.\.[/\\])+/, '');

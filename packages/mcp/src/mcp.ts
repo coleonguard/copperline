@@ -15,7 +15,13 @@ changes animate in and can take over at any time.
 - Part moves always become proposals the person accepts or rejects. Track edits apply at once in Watch mode, but
   become proposals after the person takes over or when they touch a locked part. Every edit returns its state.
 - Say what you are looking at with set_focus so the person can follow along.
-- Evidence marked stale or unknown is not a pass. Run run_checks after edits and report failures honestly.`;
+- Evidence marked stale or unknown is not a pass. Run run_checks after edits and report failures honestly.
+- The person talks to you in threads: comments pinned to a part, a point, a check finding, or the general
+  conversation. When they ask you to work with them in Copperline, loop on wait_for_activity, answer each new
+  message with reply, and keep going until they say stop. Keep replies short and plain.
+- Offer choices as reply actions: at most three, labels of at most 24 characters ("Move 2 mm left", "Keep as is").
+  An action with an edit becomes a proposal that the button accepts; one without is a quick answer.
+- Start a thread yourself with comment when you find something the person should decide.`;
 
 function readSession(home: string): Session {
   const file = join(home, 'session.json');
@@ -97,7 +103,55 @@ export function createMcpServer(opts: McpOptions = {}): McpServer {
       const views = (await api('/api/checks/run', only ? { only } : {})) as Evidence[];
       return views.map(({ items, ...e }) => ({ ...e, items: items.filter((i) => i.severity !== 'info').slice(0, 20) }));
     }));
-  server.registerTool('set_focus', { description: 'Tell the person what you are looking at; the studio shows it on the board.', inputSchema: { note: z.string(), ref: z.string().optional(), x_mm: mm.optional(), y_mm: mm.optional() } },
+  const action = z.object({
+    label: z.string().max(24).describe('button text, at most 24 characters'),
+    summary: z.string().optional().describe('commit summary if pressed; defaults to the label'),
+    move_part: z.object({ ref: z.string(), x_mm: mm, y_mm: mm, rot_deg: z.number() }).optional(),
+    add_track: z.object({ x1_mm: mm, y1_mm: mm, x2_mm: mm, y2_mm: mm, width_mm: z.number(), layer: z.string(), net: z.string() }).optional(),
+    delete_track: z.object({ uuid: z.string() }).optional(),
+    set_lock: z.object({ ref: z.string(), locked: z.boolean() }).optional(),
+  });
+  type ActionArg = z.infer<typeof action>;
+  const toAction = (a: ActionArg) => {
+    const ops = [
+      ...(a.move_part ? [{ kind: 'move_part', ...a.move_part }] : []),
+      ...(a.add_track ? [{ kind: 'add_track', ...a.add_track }] : []),
+      ...(a.delete_track ? [{ kind: 'delete_track', ...a.delete_track }] : []),
+      ...(a.set_lock ? [{ kind: 'set_lock', ...a.set_lock }] : []),
+    ];
+    return { label: a.label, ...(a.summary ? { summary: a.summary } : {}), ...(ops.length ? { ops } : {}) };
+  };
+  const anchor = z.object({ ref: z.string().optional(), x_mm: mm.optional(), y_mm: mm.optional(), check: z.string().optional(), item: z.number().int().optional() })
+    .optional().describe('what the thread is about: {ref}, {x_mm, y_mm}, {check, item} (index into get_evidence items); omit for the general conversation');
+  const me = () => ({ kind: 'agent', name: agentName() });
+  type ThreadT = { id: string; resolved: boolean; anchor: unknown; messages: unknown[] };
+
+  server.registerTool('get_threads', { description: 'Comment threads with the person, open ones only unless all is true.', inputSchema: { all: z.boolean().optional() } },
+    tool(async ({ all }: { all?: boolean }) => ({ threads: ((await api('/api/state')) as { threads: ThreadT[] }).threads.filter((t) => all || !t.resolved) })));
+  server.registerTool('wait_for_activity', {
+    description: 'Wait (up to timeout_s, max 50) for the person to message you, press a button, accept, reject or resolve. Returns what happened, the threads involved, and next_after for the next call. Loop on this while working with the person.',
+    inputSchema: { after: z.number().int().optional().describe('next_after from the previous call; omit the first time'), timeout_s: z.number().positive().max(50).optional() },
+  }, tool(async ({ after, timeout_s }: { after?: number; timeout_s?: number }) => {
+    const r = (await api(`/api/activity?after=${after ?? 0}&wait_ms=${Math.round((timeout_s ?? 45) * 1000)}`)) as { seq: number; activity: { thread?: string }[] };
+    const ids = new Set(r.activity.map((a) => a.thread).filter(Boolean));
+    const threads = ids.size ? ((await api('/api/state')) as { threads: ThreadT[] }).threads.filter((t) => ids.has(t.id)) : [];
+    return { activity: r.activity, threads, next_after: r.seq, ...(r.activity.length ? {} : { note: 'Nothing yet. Call again to keep listening.' }) };
+  }));
+  server.registerTool('reply', { description: 'Answer in a thread, optionally with up to three action buttons. Actions with an edit become proposals the button accepts; pressing one rejects the others.',
+    inputSchema: { thread_id: z.string(), text: z.string(), actions: z.array(action).max(3).optional() } },
+  tool(async ({ thread_id, text, actions }: { thread_id: string; text: string; actions?: ActionArg[] }) =>
+    api(`/api/threads/${thread_id}/messages`, { author: me(), text, actions: (actions ?? []).map(toAction) })));
+  server.registerTool('comment', { description: 'Start a thread yourself, pinned to a part, a point or a check finding, optionally with action buttons.',
+    inputSchema: { anchor, text: z.string(), actions: z.array(action).max(3).optional() } },
+  tool(async ({ anchor: a, text, actions }: { anchor?: Record<string, unknown>; text: string; actions?: ActionArg[] }) => {
+    const t = (await api('/api/threads', { author: me(), anchor: a && Object.keys(a).length ? a : null, text })) as ThreadT;
+    return actions?.length ? api(`/api/threads/${t.id}/messages`, { author: me(), text: '', actions: actions.map(toAction) }) : t;
+  }));
+  server.registerTool('resolve_thread', { description: 'Mark a thread resolved once it is settled; its pin leaves the board.', inputSchema: { thread_id: z.string() } },
+    tool(async ({ thread_id }: { thread_id: string }) => api(`/api/threads/${thread_id}/resolve`, { resolved: true })));
+
+  server.registerTool('set_focus', { description: 'Tell the person what you are looking at; the studio shows it on the board, or opens a check result when check (and item) are given.',
+    inputSchema: { note: z.string(), ref: z.string().optional(), x_mm: mm.optional(), y_mm: mm.optional(), check: z.string().optional(), item: z.number().int().optional() } },
     tool(async (a: { note: string; ref?: string; x_mm?: number; y_mm?: number }) => api('/api/focus', a)));
   return server;
 }

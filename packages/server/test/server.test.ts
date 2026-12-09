@@ -85,6 +85,25 @@ describe('server', () => {
     ws.close();
   }, 20_000);
 
+  it('runs a comment thread: person comments, agent offers actions, person presses one', async () => {
+    const t = (await (await api('/api/threads', { author: { kind: 'person' }, anchor: { ref: 'U6' }, text: 'Room to the edge?' })).json()) as { id: string };
+    const seq = ((await (await api('/api/activity?after=0&wait_ms=0')).json()) as { seq: number }).seq;
+    expect(seq).toBe(1);
+    const waiting = api(`/api/activity?after=${seq}&wait_ms=5000`).then((r) => r.json()) as Promise<{ activity: { kind: string; text?: string }[] }>;
+    const state = (await (await api('/api/state')).json()) as { listening: boolean; threads: unknown[]; board: { footprints: { ref: string; x_mm: number; y_mm: number; rot_deg: number }[] } };
+    expect(state.threads).toHaveLength(1);
+    expect(state.listening).toBe(true);
+    const u6 = state.board.footprints.find((f) => f.ref === 'U6')!;
+    const r = (await (await api(`/api/threads/${t.id}/messages`, { author: { kind: 'agent', name: 'Claude Code' }, text: 'Yes:',
+      actions: [{ label: 'Move 2 mm left', ops: [{ kind: 'move_part', ref: 'U6', x_mm: u6.x_mm - 2, y_mm: u6.y_mm, rot_deg: u6.rot_deg }] }, { label: 'Keep it' }] })).json()) as { messages: { id: string; actions: { change_id?: string }[] }[] };
+    const msg = r.messages.at(-1)!;
+    expect(msg.actions[0]!.change_id).toBeTruthy();
+    const pressed = await api(`/api/threads/${t.id}/act`, { message: msg.id, index: 0 });
+    expect(pressed.status).toBe(200);
+    expect((await waiting).activity.map((a) => a.kind)).toEqual(['accepted']);
+    expect((await api(`/api/threads/${t.id}/messages`, { author: { kind: 'person' }, text: 'x', actions: [{ label: 'y' }] })).status).toBe(409);
+  });
+
   it('refuses a WebSocket without the token', async () => {
     const ws = new WebSocket(s.url.replace('http', 'ws') + '/api/events?token=nope');
     const code = await new Promise((r) => { ws.on('error', () => r('error')); ws.on('unexpected-response', (_q, res) => r(res.statusCode)); });
