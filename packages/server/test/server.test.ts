@@ -1,0 +1,73 @@
+import { mkdtempSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import WebSocket from 'ws';
+import { startServer, type Running } from '../src/server.js';
+import { tempProject } from './helpers.js';
+
+let s: Running;
+let home: string;
+beforeEach(async () => {
+  home = mkdtempSync(join(tmpdir(), 'cl-home-'));
+  s = await startServer({ dir: await tempProject(), home, runOnStart: false });
+});
+afterEach(() => s.close());
+
+const api = (path: string, body?: unknown, token = s.token) =>
+  fetch(s.url + path, { method: body === undefined ? 'GET' : 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+
+describe('server', () => {
+  it('listens on 127.0.0.1 only and writes a private session file', () => {
+    expect(new URL(s.url).hostname).toBe('127.0.0.1');
+    expect(statSync(join(home, 'session.json')).mode & 0o777).toBe(0o600);
+  });
+
+  it('refuses requests without the token', async () => {
+    expect((await fetch(s.url + '/api/state')).status).toBe(401);
+    expect((await api('/api/state', undefined, 'wrong')).status).toBe(401);
+    expect((await api('/api/state')).status).toBe(200);
+  });
+
+  it('streams change, board and evidence events after a person moves a part', async () => {
+    const ws = new WebSocket(s.url.replace('http', 'ws') + `/api/events?token=${s.token}`);
+    await new Promise((r) => ws.on('open', r));
+    const types: string[] = [];
+    const gotEvidence = new Promise<void>((resolve) => ws.on('message', (m) => {
+      const e = JSON.parse(String(m)) as { type: string; evidence?: { check: string } };
+      types.push(e.type);
+      if (e.type === 'evidence' && e.evidence!.check === 'drc') resolve();
+    }));
+    const state = (await (await api('/api/state')).json()) as { board: { footprints: { ref: string; x_mm: number; y_mm: number; rot_deg: number }[] } };
+    const u6 = state.board.footprints.find((f) => f.ref === 'U6')!;
+    const res = await api('/api/ops', { author: { kind: 'person' }, summary: 'Move U6', ops: [{ kind: 'move_part', ref: 'U6', x_mm: u6.x_mm + 1, y_mm: u6.y_mm, rot_deg: u6.rot_deg }] });
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { state: string }).state).toBe('applied');
+    await gotEvidence;
+    expect(types.slice(0, 2)).toEqual(['change', 'board']);
+    const after = (await (await api('/api/state')).json()) as { evidence: { check: string; stale: boolean; verdict: string }[] };
+    const drc = after.evidence.find((e) => e.check === 'drc')!;
+    expect(drc.stale).toBe(false);
+    ws.close();
+  });
+
+  it('refuses a WebSocket without the token', async () => {
+    const ws = new WebSocket(s.url.replace('http', 'ws') + '/api/events?token=nope');
+    const code = await new Promise((r) => { ws.on('error', () => r('error')); ws.on('unexpected-response', (_q, res) => r(res.statusCode)); });
+    expect(code).toBe(401);
+  });
+
+  it('reports engine refusals as 409 with the reason', async () => {
+    const res = await api('/api/changes/nope/accept', {});
+    expect(res.status).toBe(409);
+    expect(((await res.json()) as { error: string }).error).toMatch(/no change nope/);
+  });
+
+  it('serves the schematic as SVG', async () => {
+    const res = await api('/api/schematic.svg');
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toMatch(/svg/);
+    expect(await res.text()).toContain('<svg');
+  });
+});

@@ -1,0 +1,181 @@
+import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { homedir } from 'node:os';
+import { basename, extname, join, normalize } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { ALL_CHECKS, currentEvidence, EvidenceStore, runChecks, type CheckAdapter, type EvidenceView } from '@copperline/checks';
+import { Project, type Author, type EngineEvent, type Mode, type Op } from '@copperline/engine';
+import { WebSocketServer, type WebSocket } from 'ws';
+import { authorised, localHost, newToken } from './auth.js';
+import { schematicSvg } from './schematic.js';
+
+export interface ServerOptions {
+  dir: string;
+  port?: number;
+  /** Where session.json goes (default ~/.copperline, or $COPPERLINE_HOME). */
+  home?: string;
+  /** Built UI to serve at / (default apps/ui/dist). */
+  uiDir?: string;
+  /** Run stale checks when the server starts (default true). Checks always re-run after an applied change. */
+  runOnStart?: boolean;
+  checks?: CheckAdapter[];
+}
+export interface Running { url: string; token: string; project: Project; close(): Promise<void> }
+export type StreamEvent = EngineEvent | { type: 'evidence'; evidence: EvidenceView };
+
+const DEFAULT_UI = fileURLToPath(new URL('../../../apps/ui/dist/', import.meta.url));
+const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml',
+  '.png': 'image/png', '.woff2': 'font/woff2', '.json': 'application/json', '.glb': 'model/gltf-binary' };
+
+class HttpError extends Error { constructor(readonly status: number, message: string) { super(message); } }
+
+async function body(req: IncomingMessage): Promise<Record<string, unknown>> {
+  const chunks: Buffer[] = [];
+  for await (const c of req) chunks.push(c as Buffer);
+  const text = Buffer.concat(chunks).toString('utf8');
+  if (!text) return {};
+  try { return JSON.parse(text) as Record<string, unknown>; } catch { throw new HttpError(400, 'body is not JSON'); }
+}
+
+const send = (res: ServerResponse, status: number, data: unknown, type = 'application/json'): void => {
+  res.writeHead(status, { 'content-type': type, 'cache-control': 'no-store' });
+  res.end(type === 'application/json' ? JSON.stringify(data) : (data as string | Buffer));
+};
+
+function parseAuthor(a: unknown): Author {
+  const x = a as { kind?: string; name?: unknown } | undefined;
+  if (x?.kind === 'person') return { kind: 'person' };
+  if (x?.kind === 'agent' && typeof x.name === 'string' && x.name.trim()) return { kind: 'agent', name: x.name.trim().slice(0, 80) };
+  throw new HttpError(400, 'author must be {kind:"person"} or {kind:"agent", name}');
+}
+
+export async function startServer(opts: ServerOptions): Promise<Running> {
+  const project = await Project.open(opts.dir);
+  const checks = opts.checks ?? ALL_CHECKS;
+  const store = new EvidenceStore(opts.dir);
+  const token = newToken();
+  const uiDir = opts.uiDir ?? DEFAULT_UI;
+  const clients = new Set<WebSocket>();
+  const broadcast = (e: StreamEvent): void => { const m = JSON.stringify(e); for (const c of clients) c.send(m); };
+  project.events.on(broadcast);
+
+  // Re-run checks whose inputs changed, one pass at a time; a pass requested while one runs is queued once.
+  let running: Promise<void> | undefined;
+  let again = false;
+  const refresh = (): void => {
+    if (running) { again = true; return; }
+    running = (async () => {
+      do {
+        again = false;
+        const stale = (await currentEvidence(opts.dir, checks, store)).filter((v) => v.stale).map((v) => v.check);
+        await Promise.all(stale.map(async (id) => {
+          const [view] = await runChecks(opts.dir, checks, store, [id]);
+          if (view) broadcast({ type: 'evidence', evidence: view });
+        }));
+      } while (again);
+    })().finally(() => { running = undefined; });
+  };
+  project.events.on((e) => { if (e.type === 'board') refresh(); });
+  if (opts.runOnStart !== false) refresh();
+  const stopWatching = project.watch();
+  await project.checkOutside();
+
+  const state = async () => ({
+    project: { name: basename(project.pcbFile, '.kicad_pcb'), dir: opts.dir },
+    mode: project.mode(), board: project.board(), history: project.history(), outside: project.pendingOutside() ?? null,
+    evidence: await currentEvidence(opts.dir, checks, store),
+  });
+
+  const routes = async (req: IncomingMessage, res: ServerResponse, path: string): Promise<void> => {
+    const post = req.method === 'POST';
+    let m: RegExpExecArray | null;
+    if (!post && path === '/api/state') return send(res, 200, await state());
+    if (!post && path === '/api/schematic.svg') return send(res, 200, await schematicSvg(opts.dir), 'image/svg+xml');
+    if (post && path === '/api/ops') {
+      const b = await body(req);
+      if (!Array.isArray(b.ops) || !b.ops.length) throw new HttpError(400, 'ops must be a non-empty list');
+      return send(res, 200, await project.submit(parseAuthor(b.author), b.ops as Op[], String(b.summary ?? 'Edit')));
+    }
+    if (post && (m = /^\/api\/changes\/([\w-]+)\/(accept|reject)$/.exec(path))) {
+      const b = await body(req);
+      return send(res, 200, m[2] === 'accept' ? await project.accept(m[1]!) : await project.reject(m[1]!, typeof b.reason === 'string' ? b.reason : undefined));
+    }
+    if (post && path === '/api/outside/adopt') return send(res, 200, await project.adoptOutside());
+    if (post && path === '/api/mode') {
+      const mode = (await body(req)).mode as Mode;
+      if (mode !== 'watch' && mode !== 'takeover') throw new HttpError(400, 'mode must be watch or takeover');
+      project.setMode(mode);
+      return send(res, 200, { mode });
+    }
+    if (post && path === '/api/checks/run') {
+      const only = (await body(req)).only as string[] | undefined;
+      const views = await runChecks(opts.dir, checks, store, only);
+      for (const v of views) broadcast({ type: 'evidence', evidence: v });
+      return send(res, 200, views);
+    }
+    if (post && path === '/api/focus') {
+      const b = await body(req);
+      project.focus(String(b.note ?? '').slice(0, 200), {
+        ...(typeof b.ref === 'string' ? { ref: b.ref } : {}),
+        ...(typeof b.x_mm === 'number' ? { x_mm: b.x_mm } : {}), ...(typeof b.y_mm === 'number' ? { y_mm: b.y_mm } : {}),
+      });
+      return send(res, 200, { ok: true });
+    }
+    throw new HttpError(404, `no route ${req.method} ${path}`);
+  };
+
+  const server = createServer((req, res) => {
+    void (async () => {
+      const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+      try {
+        if (!localHost(req)) throw new HttpError(403, 'studio answers on 127.0.0.1 only');
+        if (url.pathname.startsWith('/api/')) {
+          if (!authorised(req, token)) throw new HttpError(401, 'missing or wrong token');
+          return await routes(req, res, url.pathname);
+        }
+        // Static UI. The page itself carries no data; the API behind it needs the token.
+        const rel = normalize(url.pathname).replace(/^(\.\.[/\\])+/, '');
+        let file = join(uiDir, rel);
+        if (!file.startsWith(uiDir) || !existsSync(file) || statSync(file).isDirectory()) file = join(uiDir, 'index.html');
+        if (!existsSync(file)) return send(res, 404, 'UI not built: run pnpm build', 'text/plain');
+        return send(res, 200, readFileSync(file), TYPES[extname(file)] ?? 'application/octet-stream');
+      } catch (e) {
+        const status = e instanceof HttpError ? e.status : 409;
+        send(res, status, { error: e instanceof Error ? e.message : String(e) });
+      }
+    })();
+  });
+
+  const wss = new WebSocketServer({ noServer: true });
+  server.on('upgrade', (req, socket, head) => {
+    const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+    if (url.pathname !== '/api/events' || !localHost(req) || !authorised(req, token)) {
+      socket.end('HTTP/1.1 401 Unauthorized\r\n\r\n');
+      return;
+    }
+    wss.handleUpgrade(req, socket, head, (ws) => {
+      clients.add(ws);
+      ws.on('close', () => clients.delete(ws));
+    });
+  });
+
+  await new Promise<void>((resolve) => server.listen(opts.port ?? 0, '127.0.0.1', resolve));
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const home = opts.home ?? process.env.COPPERLINE_HOME ?? join(homedir(), '.copperline');
+  mkdirSync(home, { recursive: true, mode: 0o700 });
+  const sessionFile = join(home, 'session.json');
+  writeFileSync(sessionFile, JSON.stringify({ url, token, dir: opts.dir, pid: process.pid }, null, 1), { mode: 0o600 });
+  chmodSync(sessionFile, 0o600);
+
+  return {
+    url, token, project,
+    close: async () => {
+      stopWatching();
+      for (const c of clients) c.terminate();
+      wss.close();
+      await new Promise<void>((r) => server.close(() => r()));
+      await running;
+    },
+  };
+}
