@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -142,6 +142,28 @@ describe('server', () => {
     expect(glb.headers.get('content-type')).toBe('model/gltf-binary');
     expect(Buffer.from(await glb.arrayBuffer()).subarray(0, 4).toString()).toBe('glTF');
     expect((await fetch(s.url + '/api/3d/0000000000000000.glb' + `?token=${s.token}`)).status).toBe(404);
+  }, 120_000);
+
+  it('places a fetched EasyEDA model on its part and serves it as OBJ + MTL', async () => {
+    // A cached model for U9 (SHT40, C2909890): EasyEDA pads in the board's pattern, a 1 mm box as the model.
+    const d = join(home, 'models', 'lcsc', 'C2909890');
+    mkdirSync(d, { recursive: true });
+    const o = 1000;
+    const pad = (n: number, x: number, y: number) => `PAD~RECT~${o + x / 0.254}~${o - y / 0.254}~1~1~1~~${n}~0~~0~p${n}`;
+    const svg = JSON.stringify({ attrs: { uuid: 'u1', title: 'SHT40', c_origin: `${o},${o}`, z: '0', c_rotation: '0,0,0' }, childNodes: [] });
+    writeFileSync(join(d, 'component.json'), JSON.stringify({ result: { packageDetail: { dataStr: { head: { x: o, y: o },
+      shape: [pad(1, -0.4, -0.7), pad(2, 0.4, -0.7), pad(3, 0.4, 0.7), pad(4, -0.4, 0.7), `SVGNODE~${svg}`] } } } }));
+    writeFileSync(join(d, 'model.obj'), 'newmtl a\nKd 0.1 0.1 0.1\nendmtl\nv 0 0 0\nv 1 0 0\nv 1 1 1\nusemtl a\nf 1 2 3\n');
+    const r = (await (await api('/api/3d')).json()) as { missing: string[]; parts: { ref: string; lcsc: string; url: string; matrix: number[] }[]; unplaced: { ref: string; reason: string }[] };
+    expect(r.missing).toContain('U9');
+    const u9 = r.parts.find((p) => p.ref === 'U9')!;
+    expect(u9.url).toBe('/api/3d/models/C2909890');
+    expect(u9.matrix).toHaveLength(16);
+    expect(r.unplaced.find((p) => p.ref === 'U10')!.reason).toMatch(/not fetched/);
+    const m = (await (await api(u9.url)).json()) as { obj: string; mtl: string };
+    expect(m.mtl).toContain('newmtl a');
+    expect(m.obj).toContain('f 1 2 3');
+    expect((await api('/api/3d/models/C1')).status).toBe(404);
   }, 120_000);
 
   it('serves the schematic as SVG', async () => {

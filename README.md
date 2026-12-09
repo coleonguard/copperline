@@ -78,6 +78,14 @@ so history is ordinary git.
   Parts whose footprint names no model, or a model KiCad doesn't ship, show as grey boxes the size of
   their courtyard and are listed by name. On the fixture that is J9, SW4, SW5, U1, U9 and U10.
   `GET /api/3d` gives the hash and that list; `GET /api/3d/<hash>.glb` serves the file.
+  The board itself is recoloured to match the studio: near-black mask, dark core, plain metal, white silk.
+- **Models KiCad lacks**, from EasyEDA by LCSC number: `copperline models fetch <dir>` (`--dry-run` lists
+  what it would download) saves each part's EasyEDA data and OBJ model under `~/.copperline/models/lcsc/`.
+  The LCSC number comes from an `LCSC` property on the footprint, or from `sourcing/jlc-parts.csv` matched
+  through `intended-netlist.json`. EasyEDA's model sits on EasyEDA's footprint, so it is placed by matching
+  EasyEDA's pads to the board's by pad number (least-squares rotation and offset). A fit worse than
+  0.25 mm means a different footprint: the part stays a grey box and the reason shows on hover.
+  Nothing goes online except that command.
 
 ## Run it
 
@@ -133,8 +141,8 @@ results drawer and the JLCPCB export, and saves the screenshots in `docs/design/
 - Placement rotations in `cpl.csv` are KiCad's. Check every part in JLCPCB's placement preview.
 - The export has not been sent through a real JLCPCB order yet.
 - No autorouter, placement search or ratsnest yet.
-- The 3D view uses only KiCad's own library. Models from EasyEDA/LCSC for the six parts without one
-  are not fetched; that would be a download.
+- EasyEDA models have not been fetched for the fixture yet, so the pad matching has only run on test data.
+  EasyEDA's `c_rotation` is applied about x, then y, then z; that order and its signs are unverified.
 - Thermal and magnet results are models: steady state in still air with package-default θ values, and a
   free-space field with no steel door or enclosure. The bench decides. The thermal map is computed at
   0.3 mm and drawn at 0.6 mm.

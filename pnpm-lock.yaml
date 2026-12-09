@@ -82,7 +82,11 @@ importers:
         specifier: ^3.2.7
         version: 3.2.7(@types/node@20.19.43)(jsdom@26.1.0)
 
-  packages/checks: {}
+  packages/checks:
+    dependencies:
+      '@copperline/kicad-format':
+        specifier: workspace:*
+        version: link:../kicad-format
 
   packages/cli:
     dependencies:

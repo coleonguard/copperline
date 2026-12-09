@@ -1,15 +1,16 @@
 #!/usr/bin/env node
-/** copperline serve <dir> [--port N] [--open] | copperline check <dir> [--only a,b] | copperline mcp */
+/** copperline serve <dir> [--port N] [--open] | copperline check <dir> [--only a,b] | copperline models fetch <dir> | copperline mcp */
 import { execFile } from 'node:child_process';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { ALL_CHECKS, EvidenceStore, runChecks } from '@copperline/checks';
+import { ALL_CHECKS, EvidenceStore, fetchLcscModel, modelCache, modelFetchPlan, runChecks } from '@copperline/checks';
 import { runStdio } from '@copperline/mcp';
 import { startServer } from '@copperline/server';
 
 const USAGE = `usage:
   copperline serve <project dir> [--port N] [--open]   run the studio on 127.0.0.1
   copperline check <project dir> [--only erc,drc,...]  run checks; exit 0 only if all pass
+  copperline models fetch <project dir> [--dry-run]    download 3D models KiCad lacks, from EasyEDA by LCSC number
   copperline mcp                                       MCP connector on stdio (for Claude Code, Cursor, ...)
 `;
 
@@ -42,6 +43,24 @@ export async function main(argv: string[], write: (s: string) => void = (s) => p
     process.on('SIGTERM', stop);
     await new Promise(() => undefined);
     return 0;
+  }
+  if (cmd === 'models' && rest[0] === 'fetch' && rest[1]) {
+    const dir = resolve(rest[1]);
+    const cache = modelCache();
+    const plan = await modelFetchPlan(dir, cache);
+    for (const p of plan.cached) write(`cached   ${p.lcsc.padEnd(10)} ${p.refs.join(', ')}\n`);
+    for (const r of plan.noLcsc) write(`no LCSC  ${r}: add an LCSC property to the footprint or a sourcing row\n`);
+    if (!plan.fetch.length) { write('Nothing to download.\n'); return 0; }
+    write(`From easyeda.com (part data) and modules.easyeda.com (OBJ model) into ${cache}:\n`);
+    for (const p of plan.fetch) write(`fetch    ${p.lcsc.padEnd(10)} ${p.refs.join(', ')}\n`);
+    if (rest.includes('--dry-run')) { write('dry run: nothing downloaded\n'); return 0; }
+    let failed = 0;
+    for (const p of plan.fetch) {
+      const r = await fetchLcscModel(p.lcsc, { cache });
+      if (r.status === 'failed') failed++;
+      write(`${r.status.padEnd(8)} ${p.lcsc.padEnd(10)} ${r.title ?? r.reason ?? ''}\n`);
+    }
+    return failed ? 1 : 0;
   }
   if (cmd === 'mcp') {
     await runStdio();

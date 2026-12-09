@@ -29,3 +29,21 @@ describe('copperline check', () => {
     expect(o.text()).toMatch(/usage/i);
   });
 });
+
+describe('copperline models', () => {
+  it('lists the models a fetch would download, without going online', async () => {
+    const o = capture();
+    const home = (await import('node:fs')).mkdtempSync((await import('node:path')).join((await import('node:os')).tmpdir(), 'cl-home-'));
+    const old = process.env.COPPERLINE_HOME;
+    process.env.COPPERLINE_HOME = home;
+    try {
+      expect(await main(['models', 'fetch', await tempProject(), '--dry-run'], o.write)).toBe(0);
+    } finally {
+      if (old === undefined) delete process.env.COPPERLINE_HOME; else process.env.COPPERLINE_HOME = old;
+    }
+    expect(o.text()).toMatch(/C2909890\s+U9/);
+    expect(o.text()).toMatch(/C318884\s+SW4, SW5/);
+    expect(o.text()).toMatch(/modules\.easyeda\.com/);
+    expect(o.text()).toMatch(/dry run: nothing downloaded/);
+  }, 120_000);
+});

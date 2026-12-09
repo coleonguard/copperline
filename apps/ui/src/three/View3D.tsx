@@ -8,6 +8,8 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { api } from '../api';
 import type { Board, Board3dInfo, Selection } from '../types';
+import { darkenBoard } from './darkBoard';
+import { easyedaModel } from './easyeda';
 
 const REF = /^[A-Z]+\d+[A-Z]?$/;
 const THICK_MM = 1.6;
@@ -35,7 +37,7 @@ export default function View3D({ board, selection, onSelect }: Props) {
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.outputColorSpace = SRGBColorSpace;
     renderer.toneMapping = ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.05;
+    renderer.toneMappingExposure = 0.95;
     el.appendChild(renderer.domElement);
     const scene = new Scene();
     scene.background = new Color(0x08090a);
@@ -120,12 +122,26 @@ export default function View3D({ board, selection, onSelect }: Props) {
         const gltf = await new GLTFLoader().loadAsync(api.download(meta.url));
         if (!alive) return;
         gltf.scene.scale.setScalar(1000);
+        darkenBoard(gltf.scene, (n) => REF.test(n));
         root.add(gltf.scene);
         gltf.scene.traverse((o) => { if (REF.test(o.name) && !parts.has(o.name)) parts.set(o.name, o); });
         // Placeholders for parts without a model: courtyard footprint, 1.2 mm tall, on the side the part sits.
         const boxMat = new MeshStandardMaterial({ color: 0x3a3e44, transparent: true, opacity: 0.7, roughness: 0.9 });
         const edgeMat = new LineBasicMaterial({ color: 0x9a9ea5 });
+        // Parts filled from EasyEDA (fetched by LCSC number, placed by matching pads); a failed load stays a box.
+        const filled = new Set<string>();
+        await Promise.all((meta.parts ?? []).map(async (p) => {
+          try {
+            const g = easyedaModel(await api.partModel(p.url), p.matrix, p.ref);
+            if (!alive) return;
+            root.add(g);
+            parts.set(p.ref, g);
+            filled.add(p.ref);
+          } catch { /* shown as a box below */ }
+        }));
+        if (!alive) return;
         for (const ref of meta.missing) {
+          if (filled.has(ref)) continue;
           const f = board?.footprints.find((x) => x.ref === ref);
           const pts = f?.courtyard.length ? f.courtyard : f?.pads.map((p) => [p.x_mm, p.y_mm] as [number, number]);
           if (!f || !pts?.length) continue;
@@ -170,6 +186,7 @@ export default function View3D({ board, selection, onSelect }: Props) {
   }, [board]);
 
   useEffect(() => { if (loaded) api3.current?.select(selection); }, [selection, loaded]);
+  const stillMissing = info ? info.missing.filter((r) => !info.parts?.some((p) => p.ref === r)) : [];
 
   return (
     <div className="view3d" ref={host} data-ready={loaded ? 'true' : 'false'}>
@@ -181,11 +198,17 @@ export default function View3D({ board, selection, onSelect }: Props) {
       {error ? <div className="view3d-note bad">3D view unavailable: {error}</div> : null}
       {info && loaded ? (
         <div className="view3d-missing">
-          <span className="mut small">{info.models} parts from KiCad’s 3D library</span>
-          {info.missing.length ? (
+          <span className="mut small">
+            {info.models} parts from KiCad’s 3D library
+            {info.parts?.length ? `, ${info.parts.length} from EasyEDA by LCSC number` : ''}
+          </span>
+          {stillMissing.length ? (
             <span className="small">
               <span className="warn">No 3D model</span>{' '}
-              {info.missing.map((r) => <button key={r} className="link mono" onClick={() => onSelect({ kind: 'part', ref: r })}>{r}</button>)}
+              {stillMissing.map((r) => (
+                <button key={r} className="link mono" title={info.unplaced?.find((u) => u.ref === r)?.reason}
+                  onClick={() => onSelect({ kind: 'part', ref: r })}>{r}</button>
+              ))}
             </span>
           ) : null}
         </div>

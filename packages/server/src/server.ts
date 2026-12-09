@@ -6,7 +6,7 @@ import type { AddressInfo } from 'node:net';
 import { homedir } from 'node:os';
 import { basename, extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ALL_CHECKS, board3d, CACHE_DIR, currentEvidence, EvidenceStore, exportFab, OUT_DIR, refreshStock, runChecks, type CheckAdapter, type EvidenceView } from '@copperline/checks';
+import { ALL_CHECKS, board3d, CACHE_DIR, modelCache, partModels, splitObj, currentEvidence, EvidenceStore, exportFab, OUT_DIR, refreshStock, runChecks, type CheckAdapter, type EvidenceView } from '@copperline/checks';
 import { Project, type ActionInput, type Anchor, type Author, type EngineEvent, type Mode, type Op } from '@copperline/engine';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { authorised, localHost, newToken } from './auth.js';
@@ -197,7 +197,16 @@ export async function startServer(opts: ServerOptions): Promise<Running> {
     }
     if (!post && path === '/api/3d') {
       const r = await board3d(opts.dir);
-      return send(res, 200, { hash: r.hash, models: r.models, missing: r.missing, url: `/api/3d/${r.hash}.glb` });
+      // Parts KiCad has no model for, filled from fetched EasyEDA models where the footprints match.
+      const extra = partModels(opts.dir, modelCache(opts.home), r.missing);
+      return send(res, 200, { hash: r.hash, models: r.models, missing: r.missing, url: `/api/3d/${r.hash}.glb`,
+        parts: extra.placed.map((p) => ({ ...p, url: `/api/3d/models/${p.lcsc}` })), unplaced: extra.unplaced });
+    }
+    if (!post && (m = /^\/api\/3d\/models\/(C\d{1,10})$/.exec(path))) {
+      const file = join(modelCache(opts.home), m[1]!, 'model.obj');
+      if (!existsSync(file)) throw new HttpError(404, 'no such model');
+      const { obj, mtl } = splitObj(readFileSync(file, 'utf8'));
+      return send(res, 200, { obj, mtl });
     }
     if (!post && (m = /^\/api\/3d\/([0-9a-f]{16})\.glb$/.exec(path))) {
       const file = join(opts.dir, CACHE_DIR, '3d', `${m[1]}.glb`);

@@ -37,6 +37,7 @@ export const api = {
   runChecks: (only?: string[]) => call<EvidenceView[]>('/api/checks/run', only ? { only } : {}),
   schematic: () => call<string>('/api/schematic.svg'),
   board3d: () => call<Board3dInfo>('/api/3d'),
+  partModel: (url: string) => call<{ obj: string; mtl: string }>(url),
   comment: (anchor: Anchor, text: string) => call<Thread>('/api/threads', { author: { kind: 'person' }, anchor, text }),
   say: (thread: string, text: string) => call<Thread>(`/api/threads/${thread}/messages`, { author: { kind: 'person' }, text }),
   act: (thread: string, message: string, index: number) => call<Thread>(`/api/threads/${thread}/act`, { message, index }),

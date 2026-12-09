@@ -18,4 +18,11 @@ export interface StudioSnapshot {
   listening: boolean;
 }
 export interface FabExport { zip: string; files: string[]; parts_placed: number; not_assembled: number; download: string }
-export interface Board3dInfo { hash: string; models: number; missing: string[]; url: string }
+export interface Placed3d { ref: string; lcsc: string; source: string; matrix: number[]; rms_mm: number; url: string }
+export interface Board3dInfo {
+  hash: string; models: number; missing: string[]; url: string;
+  /** Parts KiCad had no model for, filled from fetched EasyEDA models (placed by pad matching). */
+  parts?: Placed3d[];
+  /** Parts still without a model, and why. */
+  unplaced?: { ref: string; reason: string }[];
+}
