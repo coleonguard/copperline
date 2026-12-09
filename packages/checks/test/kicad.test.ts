@@ -1,0 +1,48 @@
+import { describe, expect, it } from 'vitest';
+import { EvidenceStore } from '../src/cache.js';
+import { drc, erc } from '../src/kicad.js';
+import { runChecks } from '../src/runner.js';
+import { tempCopy } from './helpers.js';
+
+describe('KiCad checks', () => {
+  it('passes DRC on the fixture with its warnings waived', async () => {
+    const dir = tempCopy();
+    const [v] = await runChecks(dir, [drc], new EvidenceStore(dir));
+    expect(v!.verdict).toBe('pass');
+    expect(v!.metrics.errors!.value).toBe(0);
+    expect(v!.metrics.unwaived_warnings!.value).toBe(0);
+    expect(v!.metrics.warnings!.value).toBe(4);
+    expect(v!.items.find((i) => i.ref === 'U1')).toBeDefined();
+    expect(v!.stale).toBe(false);
+  });
+
+  it('fails DRC when a waiver is missing', async () => {
+    const dir = tempCopy();
+    const { writeFileSync } = await import('node:fs');
+    writeFileSync(dir + '/copperline/waivers.json', '{"waivers":[]}');
+    const [v] = await runChecks(dir, [drc], new EvidenceStore(dir));
+    expect(v!.verdict).toBe('fail');
+    expect(v!.metrics.unwaived_warnings!.value).toBe(4);
+  });
+
+  it('passes ERC with the LIS2DW12 strap waived', async () => {
+    const dir = tempCopy();
+    const [v] = await runChecks(dir, [erc], new EvidenceStore(dir));
+    expect(v!.verdict).toBe('pass');
+    expect(v!.metrics.warnings!.value).toBe(1);
+  });
+
+  it('is unknown, never pass, when kicad-cli is missing', async () => {
+    const dir = tempCopy();
+    const old = process.env.KICAD_CLI;
+    process.env.KICAD_CLI = '/nonexistent/kicad-cli';
+    try {
+      const [v] = await runChecks(dir, [drc], new EvidenceStore(dir));
+      expect(v!.verdict).toBe('unknown');
+      expect(v!.items).toHaveLength(1);
+      expect(v!.items[0]!.severity).toBe('error');
+    } finally {
+      if (old === undefined) delete process.env.KICAD_CLI; else process.env.KICAD_CLI = old;
+    }
+  });
+});

@@ -18,6 +18,8 @@ importers:
         specifier: ^3.2.7
         version: 3.2.7(@types/node@20.19.43)
 
+  packages/checks: {}
+
   packages/engine:
     dependencies:
       '@copperline/kicad-format':

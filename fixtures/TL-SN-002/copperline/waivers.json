@@ -1,0 +1,8 @@
+{
+  "waivers": [
+    { "check": "drc", "type": "silk_edge_clearance", "max": 2, "why": "the ESP32-H2 module's antenna end sits on the top edge by design; its footprint silk crosses Edge.Cuts" },
+    { "check": "drc", "type": "silk_over_copper", "max": 2, "why": "U5 pin-1 mark touches R18 in the TPS63900 template (HD-036); the Keystone 2462 '+' footprint text may land on a test pad" },
+    { "check": "drc", "type": "silk_overlap", "max": 1, "why": "the Keystone 2462 '+' footprint text against a nearby test pad circle" },
+    { "check": "erc", "type": "pin_to_pin", "match": ["SDO/SA0", "#FLG"], "max": 1, "why": "LIS2DW12 SDO/SA0 strapped to V3V3 for I2C address 0x19; an address input in I2C mode (DS11811 6), as on TL-MOD-003." }
+  ]
+}
