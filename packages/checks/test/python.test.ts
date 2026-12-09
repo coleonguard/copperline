@@ -23,6 +23,10 @@ describe('python workers', () => {
     const views = await runChecks(dir, ALL_CHECKS, new EvidenceStore(dir), ['spice', 'power', 'stock']);
     expect(views.map((v) => [v.check, v.verdict])).toEqual([['spice', 'pass'], ['power', 'pass'], ['stock', 'pass']]);
     expect(views.find((v) => v.check === 'stock')!.items.some((i) => i.ref === 'U1')).toBe(true);
+    const stock = views.find((v) => v.check === 'stock')!;
+    expect(stock.table?.columns[0]).toBe('LCSC');
+    expect(stock.as_of).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(views.find((v) => v.check === 'power')!.table?.rows.length).toBeGreaterThan(3);
   });
 
   it('goes stale when the sourcing file changes, not when the board does', async () => {

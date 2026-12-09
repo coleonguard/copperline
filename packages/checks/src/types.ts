@@ -1,6 +1,8 @@
 export type Verdict = 'pass' | 'fail' | 'needs_bench' | 'unknown';
 export interface Metric { value: number; unit: string; limit?: number; better: 'higher' | 'lower' }
 export interface EvidenceItem { severity: 'error' | 'warning' | 'info'; message: string; ref?: string; x_mm?: number; y_mm?: number }
+/** Detail rows for the results drawer (SPICE cases, power loads, the BOM). */
+export interface Table { columns: string[]; rows: (string | number)[][] }
 export interface Evidence {
   check: string;
   inputs_hash: string;
@@ -8,6 +10,9 @@ export interface Evidence {
   metrics: Record<string, Metric>;
   items: EvidenceItem[];
   assumptions: string[];
+  table?: Table;
+  /** The date of the outside data the check used, e.g. the JLCPCB stock snapshot. */
+  as_of?: string;
   ran_ms: number;
   duration_ms: number;
 }
@@ -18,7 +23,7 @@ export interface EvidenceView extends Evidence {
   regressions: string[];
 }
 /** What a check reports; the runner adds the bookkeeping fields. */
-export type CheckResult = Pick<Evidence, 'verdict' | 'metrics' | 'items' | 'assumptions'>;
+export type CheckResult = Pick<Evidence, 'verdict' | 'metrics' | 'items' | 'assumptions' | 'table' | 'as_of'>;
 export interface CheckAdapter {
   id: string;
   title: string;

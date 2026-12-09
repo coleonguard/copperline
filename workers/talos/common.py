@@ -31,7 +31,13 @@ def metric(value: float, unit: str, better: str, limit: float | None = None) -> 
     return m
 
 
-def emit(verdict: str, metrics: dict, items: list, assumptions: list) -> int:
-    json.dump({"verdict": verdict, "metrics": metrics, "items": items, "assumptions": assumptions}, sys.stdout)
+def table(columns: list, rows: list) -> dict:
+    """A detail table for the results drawer; every row has one cell per column."""
+    return {"columns": columns, "rows": rows}
+
+
+def emit(verdict: str, metrics: dict, items: list, assumptions: list, **extra: Any) -> int:
+    """extra: optional fields such as table= (see table()) or stock_checked=."""
+    json.dump({"verdict": verdict, "metrics": metrics, "items": items, "assumptions": assumptions, **extra}, sys.stdout)
     sys.stdout.write("\n")
     return 0

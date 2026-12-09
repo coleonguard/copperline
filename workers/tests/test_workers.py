@@ -24,6 +24,11 @@ class Contract:
         for i in r["items"]:
             self.assertIn(i["severity"], ("error", "warning", "info"))
         self.assertTrue(r["assumptions"])
+        t = r.get("table")
+        self.assertIsNotNone(t, "every Talos worker reports a detail table")
+        self.assertTrue(t["columns"])
+        for row in t["rows"]:
+            self.assertEqual(len(row), len(t["columns"]))
 
 
 class SpiceTest(unittest.TestCase, Contract):
@@ -35,6 +40,8 @@ class SpiceTest(unittest.TestCase, Contract):
         self.assertEqual(r["metrics"]["cases"]["value"], 8)
         self.assertEqual(r["metrics"]["failing_cases"]["value"], 0)
         self.assertTrue(any("B12" in i["message"] and "VDD 3.0 V" in i["message"] for i in r["items"]))
+        self.assertEqual(r["table"]["columns"][:3], ["Bench", "Case", "Result"])
+        self.assertEqual(len(r["table"]["rows"]), 8)
 
 
 class PowerTest(unittest.TestCase, Contract):
@@ -45,6 +52,8 @@ class PowerTest(unittest.TestCase, Contract):
         self.assertLess(m["value"], m["limit"])
         self.assertGreater(r["metrics"]["life_years"]["value"], 1)
         self.assertEqual(r["verdict"], "pass")
+        self.assertEqual(r["table"]["columns"], ["Load", "Rail", "Sleep µA", "Source"])
+        self.assertAlmostEqual(sum(row[2] for row in r["table"]["rows"]), m["value"], delta=m["value"])
 
 
 class StockTest(unittest.TestCase, Contract):
@@ -55,6 +64,14 @@ class StockTest(unittest.TestCase, Contract):
         u1 = [i for i in r["items"] if i.get("ref") == "U1"]
         self.assertEqual(len(u1), 1)
         self.assertIn("global", u1[0]["message"].lower())
+        t = r["table"]
+        self.assertEqual(t["columns"], ["LCSC", "Parts", "Value", "Footprint", "Library", "Stock", "Need", "Status"])
+        row = next(x for x in t["rows"] if x[0] == "C1525")
+        self.assertIn("C", row[1])
+        self.assertGreater(row[5], row[6])
+        self.assertEqual(row[7], "ok")
+        self.assertTrue(any("U1" in x[1].split(",") and x[7] == "global" for x in t["rows"]), "parts JLCPCB sources globally still appear")
+        self.assertRegex(r["stock_checked"], r"^\d{4}-\d{2}-\d{2}$")
 
 
 if __name__ == "__main__":

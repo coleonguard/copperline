@@ -36,6 +36,7 @@ def main() -> int:
     intended = json.load(open(a.project / "intended-netlist.json"))
     parts = {ref: (p["value"], (p["footprint"] or "TBD").split(":")[-1]) for ref, p in intended["parts"].items() if not p.get("dnp")}
     items, need, short = [], {}, 0
+    other: dict[tuple, list[str]] = {}  # (value, fp, assembly label) -> refs, for parts JLCPCB does not place from stock
     by_code = {r["lcsc"]: r for r in rows if r["assembly"] == "jlc"}
     refs_by_code: dict[str, list[str]] = {}
     for ref, (value, fp) in sorted(parts.items(), key=lambda kv: natural(kv[0])):
@@ -51,11 +52,25 @@ def main() -> int:
             sev = "info" if r["risk"] else "error"
             what = "not placed by JLCPCB" if r["assembly"] == "not_placed" else "global sourcing (JLCPCB buys, then places)"
             items.append({"severity": sev, "ref": ref, "message": f"{ref} {value}: {what}: {r['note']} ({r['risk'] or 'no risk ID'})"})
+            label = "not placed" if r["assembly"] == "not_placed" else "global"
+            other.setdefault((r["lcsc"] or "", value, fp, label), []).append(ref)
         elif r["assembly"] != "board_feature":
             items.append({"severity": "error", "ref": ref, "message": f"{ref}: unknown assembly '{r['assembly']}'"})
+    rows = []
     for code, n in sorted(need.items()):
         s, r = snap["parts"].get(code), by_code[code]
         ref = refs_by_code[code][0]
+        value, fp = parts[ref]
+        status = "ok"
+        if not s or s.get("missing"):
+            status = "missing"
+        elif s["mpn"] != r["mpn"]:
+            status = "mismatch"
+        elif s["stock"] < n:
+            status = "short"
+        elif s["stock"] < n * LOW_STOCK_FACTOR:
+            status = "low"
+        rows.append([code, ",".join(refs_by_code[code]), value, fp, (s or {}).get("library", ""), (s or {}).get("stock", 0), n, status])
         if not s or s.get("missing"):
             short += 1
             items.append({"severity": "error", "ref": ref, "message": f"{code} ({r['mpn']}): not in the JLCPCB snapshot"})
@@ -75,7 +90,11 @@ def main() -> int:
         "parts_short": common.metric(short, "", "lower", 0),
         "distinct_parts": common.metric(len(need), "", "lower"),
         "extended_parts": common.metric(extended, "", "lower"),
-    }, items, [f"JLCPCB stock snapshot of {snap['checked']} (offline); {qty} boards per run"])
+    }, items, [f"JLCPCB stock snapshot of {snap['checked']} (offline); {qty} boards per run"],
+        table=common.table(["LCSC", "Parts", "Value", "Footprint", "Library", "Stock", "Need", "Status"],
+                           sorted(rows, key=lambda x: natural(x[1].split(",")[0]))
+                           + [[code, ",".join(refs), v, f, "", "", "", label] for (code, v, f, label), refs in sorted(other.items(), key=lambda kv: natural(kv[1][0]))]),
+        stock_checked=snap["checked"])
 
 
 if __name__ == "__main__":

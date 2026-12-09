@@ -10,11 +10,13 @@ export const WORKERS_DIR = fileURLToPath(new URL('../../../workers/', import.met
 const python = (): string => process.env.COPPERLINE_PYTHON ?? 'python3';
 
 function parseResult(stdout: string): CheckResult {
-  const r = JSON.parse(stdout.trim().split('\n').pop() ?? '') as CheckResult;
+  const r = JSON.parse(stdout.trim().split('\n').pop() ?? '') as CheckResult & { stock_checked?: string };
   if (!['pass', 'fail', 'needs_bench', 'unknown'].includes(r.verdict) || typeof r.metrics !== 'object' || !Array.isArray(r.items)) {
     throw new Error('worker output is not evidence JSON');
   }
-  return { verdict: r.verdict, metrics: r.metrics, items: r.items, assumptions: r.assumptions ?? [] };
+  const table = r.table && Array.isArray(r.table.columns) && Array.isArray(r.table.rows) ? { table: r.table } : {};
+  const asOf = typeof r.stock_checked === 'string' ? { as_of: r.stock_checked } : {};
+  return { verdict: r.verdict, metrics: r.metrics, items: r.items, assumptions: r.assumptions ?? [], ...table, ...asOf };
 }
 
 /**

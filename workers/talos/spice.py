@@ -30,7 +30,7 @@ def main() -> int:
             benches.append(f(ng))
         else:
             benches.append(f())
-    items, cases, failing = [], 0, 0
+    items, cases, failing, rows = [], 0, 0, []
     for b in benches:
         bench_id = b.name.split(" ")[0]
         for r in b.results:
@@ -39,12 +39,14 @@ def main() -> int:
             failing += 0 if ok else 1
             values = ", ".join(f"{k} {x:.3f}" for k, x in r.values.items())
             items.append({"severity": "info" if ok else "error", "message": f"{bench_id} {r.case}: {r.verdict} ({values}). {b.question}"})
+            rows.append([bench_id, r.case, r.verdict, values])
     version = ng.version() if ng else "no ngspice needed"
     return common.emit("pass" if failing == 0 else "fail",
                        {"cases": common.metric(cases, "", "higher"), "failing_cases": common.metric(failing, "", "lower", 0)},
                        items,
                        [f"Behavioural models from datasheet numbers, defined in workers/talos/vendor/spice_sim.py; not derived "
-                        f"from the schematic ({version})", "EST parameters are assumptions the bench must replace"])
+                        f"from the schematic ({version})", "EST parameters are assumptions the bench must replace"],
+                       table=common.table(["Bench", "Case", "Result", "Values"], rows))
 
 
 if __name__ == "__main__":
