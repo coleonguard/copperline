@@ -50,3 +50,16 @@ describe('the registry', () => {
     expect(() => z.object(decl('set_focus')!.input).parse({ note: 'here', check: 'drc', item: 0 })).not.toThrow();
   });
 });
+
+describe('permission presets', () => {
+  it('go from looking only to everything, each including the one before, and the default is one of them', async () => {
+    const { PRESETS, presetOf, DEFAULT_GRANTS, PERMISSIONS } = await import('../src/registry');
+    expect(PRESETS.map((p) => p.id)).toEqual(['look', 'suggest', 'edit', 'full']);
+    for (let i = 1; i < PRESETS.length; i++) expect(PRESETS[i]!.grants).toEqual(expect.arrayContaining(PRESETS[i - 1]!.grants));
+    expect(PRESETS.every((p) => p.grants.includes('read') && p.help.length > 10)).toBe(true);
+    expect(presetOf(DEFAULT_GRANTS)).toBe('edit');
+    expect(presetOf([...PERMISSIONS])).toBe('full');
+    expect(presetOf(['read', 'export'])).toBeNull();
+    expect(PRESETS.find((p) => p.id === 'suggest')!.grants).not.toContain('apply');
+  });
+});

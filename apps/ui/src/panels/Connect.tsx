@@ -1,4 +1,4 @@
-import { DEFAULT_GRANTS, PERMISSION_HELP, PERMISSIONS, type Permission } from '@copperline/agent-api';
+import { DEFAULT_GRANTS, PERMISSION_HELP, PERMISSIONS, PRESETS, presetOf, type Permission } from '@copperline/agent-api';
 import { useCallback, useEffect, useState } from 'react';
 import { act } from '../api';
 import type { Presence } from '../types';
@@ -27,7 +27,7 @@ export function Connect({ agents, onClose }: { agents: Presence[]; onClose: () =
   return (
     <div className="connect" role="dialog" aria-label="Connect an agent" onKeyDown={(e) => e.key === 'Escape' && onClose()}>
       <div className="row head">
-        <h3 className="row tight">Connect an agent<Info text="Each agent gets its own token and permissions. Hover a permission to see what it allows." /></h3>
+        <h3 className="row tight">Connect an agent<Info text="Each agent gets its own token and permissions. Hover a preset to see what it allows." /></h3>
         <button className="icon-btn" aria-label="Close" onClick={onClose}>✕</button>
       </div>
       {error ? <p className="mut">{error}</p> : null}
@@ -40,7 +40,7 @@ export function Connect({ agents, onClose }: { agents: Presence[]; onClose: () =
           <input type="text" className="field grow" aria-label="Agent name" placeholder="Agent name" value={name} onChange={(e) => setName(e.target.value)} />
           <button className="tb solid" type="submit" disabled={!name.trim()}>Make a token</button>
         </div>
-        <Grants grants={grants} onToggle={(p) => setGrants(toggle(grants, p))} />
+        <Grants grants={grants} onToggle={(p) => setGrants(toggle(grants, p))} onSet={setGrants} />
       </form>
       {made ? (
         <Setup made={made} onDone={() => setMade(null)} />
@@ -55,7 +55,7 @@ export function Connect({ agents, onClose }: { agents: Presence[]; onClose: () =
                 <span className="mut small">{here ? `connected${here.name !== s.name ? ` as ${here.name}` : ''}` : s.last_seen_ms ? 'offline' : 'never used'}</span></span>
               <button className="link small" onClick={() => window.confirm(`Revoke ${s.name}? Its token stops working at once.`) && run(act('revoke_session', { id: s.id }))}>Revoke</button>
             </div>
-            <Grants grants={s.grants} onToggle={(p) => run(act('set_grants', { id: s.id, grants: toggle(s.grants, p) }))} />
+            <Grants grants={s.grants} onToggle={(p) => run(act('set_grants', { id: s.id, grants: toggle(s.grants, p) }))} onSet={(g) => run(act('set_grants', { id: s.id, grants: g }))} />
           </div>
         );
       })}
@@ -63,12 +63,28 @@ export function Connect({ agents, onClose }: { agents: Presence[]; onClose: () =
   );
 }
 
-function Grants({ grants, onToggle }: { grants: Permission[]; onToggle: (p: Permission) => void }) {
+/** Preset bubbles; the single permissions appear only under Custom. */
+function Grants({ grants, onToggle, onSet }: { grants: Permission[]; onToggle: (p: Permission) => void; onSet: (g: Permission[]) => void }) {
+  const preset = presetOf(grants);
+  const [custom, setCustom] = useState(preset === null);
+  const showCustom = custom || preset === null;
   return (
-    <div className="grants">
-      {PERMISSIONS.map((p) => (
-        <Toggle key={p} label={p.replace(/_/g, ' ')} on={grants.includes(p)} disabled={p === 'read'} help={PERMISSION_HELP[p]} onChange={() => onToggle(p)} />
-      ))}
+    <div className="grants-wrap">
+      <div className="bubbles" role="radiogroup" aria-label="Permissions">
+        {PRESETS.map((p) => (
+          <button key={p.id} type="button" role="radio" aria-checked={!showCustom && preset === p.id} className={`bubble${!showCustom && preset === p.id ? ' on' : ''}`}
+            data-tip={p.help} onClick={() => { setCustom(false); onSet([...p.grants]); }}>{p.label}</button>
+        ))}
+        <button type="button" role="radio" aria-checked={showCustom} className={`bubble${showCustom ? ' on' : ''}`} data-tip="Pick single permissions"
+          onClick={() => setCustom(true)}>Custom</button>
+      </div>
+      {showCustom ? (
+        <div className="grants">
+          {PERMISSIONS.map((p) => (
+            <Toggle key={p} label={p.replace(/_/g, ' ')} on={grants.includes(p)} disabled={p === 'read'} help={PERMISSION_HELP[p]} onChange={() => onToggle(p)} />
+          ))}
+        </div>
+      ) : null}
     </div>
   );
 }

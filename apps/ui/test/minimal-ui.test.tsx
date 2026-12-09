@@ -94,3 +94,22 @@ describe('a part with many open pads', () => {
     expect(screen.getByText('GND')).toBeTruthy();
   });
 });
+
+describe('permission presets in Connect', () => {
+  it('offers Look, Suggest, Edit, Full as bubbles, with single permissions only under Custom', async () => {
+    vi.doMock('../src/api', () => ({ act: vi.fn(async (name: string, args: unknown) => (name === 'list_sessions' ? { sessions: [] } : { args })) }));
+    const { Connect } = await import('../src/panels/Connect');
+    const api = await import('../src/api');
+    render(<Connect agents={[]} onClose={noop} />);
+    const edit = screen.getByRole('radio', { name: 'Edit' });
+    expect(edit.getAttribute('aria-checked')).toBe('true');
+    expect(screen.queryByRole('switch', { name: 'network' })).toBeNull();
+    fireEvent.click(screen.getByRole('radio', { name: 'Look' }));
+    fireEvent.change(screen.getByLabelText('Agent name'), { target: { value: 'cursor' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Make a token' }));
+    expect(api.act).toHaveBeenCalledWith('create_session', { name: 'cursor', grants: ['read', 'talk', 'view', 'see_my_view'] });
+    fireEvent.click(screen.getByRole('radio', { name: 'Custom' }));
+    expect(screen.getByRole('switch', { name: 'network' })).toBeTruthy();
+    vi.doUnmock('../src/api');
+  });
+});

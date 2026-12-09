@@ -273,3 +273,7 @@ button { font: inherit; color: inherit; }
 .hint { align-items: center; } .empty .row { align-items: center; }
 .verdict > span:first-child { overflow: hidden; text-overflow: ellipsis; }
 span.chip { cursor: default; } span.chip:hover { color: #7D828A; border-color: #26292D; }
+.grants-wrap { display: flex; flex-direction: column; gap: 8px; }
+.bubbles { display: flex; flex-wrap: wrap; gap: 6px; }
+.bubble { background: none; border: 1px solid #26292D; color: #7D828A; border-radius: 999px; padding: 5px 12px; font: 500 12px Inter, sans-serif; cursor: pointer; transition: all .15s; }
+.bubble:hover { border-color: #4A4E54; color: #ECECEC; } .bubble.on { background: #ECECEC; border-color: #ECECEC; color: #08090A; }
