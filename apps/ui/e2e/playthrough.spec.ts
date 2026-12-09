@@ -37,7 +37,10 @@ test('comment on a part, choose the agent’s fix, chat, open results, export fo
   let heard = listen();
   // Claude Code loops on wait_for_activity; keep one long poll open the whole time so the studio shows it listening.
   let stop = false;
-  void (async () => { while (!stop) await studio.read('wait_for_activity', { after: 999999, timeout_s: 20 }, AGENT).catch(() => undefined); })();
+  void (async () => {
+    let c = ((await studio.read('next_events', { timeout_s: 0.1 }, AGENT)) as { next_after: number }).next_after;
+    while (!stop) c = ((await studio.read('wait_for_activity', { after: c, timeout_s: 20 }, AGENT).catch(() => ({ next_after: c }))) as { next_after: number }).next_after;
+  })();
 
   await page.goto(`${studio.url}/?token=${studio.token}`);
   await expect(page.locator('.board-canvas[data-ready="true"]')).toBeAttached();

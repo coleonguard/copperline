@@ -145,7 +145,7 @@ export function App() {
     <GoTo.Provider value={go}>
     <div className="ui app">
       <TopBar project={s.project} mode={s.mode} focus={s.focus} history={s.history} connected={s.connected} now_ms={now} onTakeOver={studio.takeOver} onHandBack={studio.handBack}
-        listening={s.listening} agentName={agentName} agents={s.agents} onConnect={() => setConnecting(!connecting)} />
+        listening={s.listening} agentName={agentName} agents={s.agents} onConnect={() => setConnecting(!connecting)} follow={s.follow} onFollow={studio.setFollow} />
       {connecting ? <Connect agents={s.agents} onClose={() => setConnecting(false)} /> : null}
       <div className="body">
         <History history={s.history} outside={s.outside} board={s.board} now_ms={now} onAccept={(id) => { setDiffId(null); studio.accept(id); }}

@@ -27,7 +27,14 @@ test('an agent shows the person things, and the person connects a second agent',
   await studio.act('set_layer', { layer: 'bottom' }, AGENT);
   await expect(page.locator('.layer-rail button[aria-pressed="true"]')).toHaveText(/Bottom/);
   await studio.act('set_layer', { layer: 'all' }, AGENT);
+  await expect(page.locator('.layer-rail button[aria-pressed="true"]')).toHaveText(/All/);
   await page.keyboard.press('Escape');
+  // Not following: the agent's focus shows, but the person's view stays theirs.
+  await page.getByRole('button', { name: 'Following' }).click();
+  await studio.act('set_layer', { layer: 'bottom' }, AGENT);
+  await expect(page.locator('.topbar')).toContainText('Showing bottom copper');
+  await expect(page.locator('.layer-rail button[aria-pressed="true"]')).toHaveText(/All/);
+  await page.getByRole('button', { name: 'Follow', exact: true }).click();
 
   // A message with a link: clicking it selects the part.
   const t = (await studio.act('comment', { anchor: null, text: 'Have a look at [U6](cl:part:U6) next to [J9](cl:part:J9).' }, AGENT)) as { id: string };

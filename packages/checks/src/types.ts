@@ -1,7 +1,12 @@
 export type Verdict = 'pass' | 'fail' | 'needs_bench' | 'unknown';
 export interface Metric { value: number; unit: string; limit?: number; better: 'higher' | 'lower' }
 /** key: what the finding is about, stable across re-runs (address finding:<check>/<key>); the runner fills it when a check leaves it out. */
-export interface EvidenceItem { severity: 'error' | 'warning' | 'info'; message: string; ref?: string; x_mm?: number; y_mm?: number; key?: string }
+/**
+ * One finding. `message` is the check's own wording with references and numbers; text authored in the design files
+ * (part values, footprint names, bench questions) goes in `from_design`, never in the message or the key, so an
+ * agent reads it as data.
+ */
+export interface EvidenceItem { severity: 'error' | 'warning' | 'info'; message: string; ref?: string; x_mm?: number; y_mm?: number; key?: string; from_design?: Record<string, string> }
 /**
  * Detail rows for the results drawer (SPICE cases, power loads, the BOM). `refs` and `nets`, when present, have
  * one entry per row: the parts and nets that row is about, matched by name from the board (never by position).

@@ -65,3 +65,17 @@ describe('the UI has no private way into the studio', () => {
     expect(routes.sort()).toEqual(['/api/3d', '/api/schematic.svg']);
   });
 });
+
+describe('follow the agent', () => {
+  it('moves the person\'s view with the agent only while following', () => {
+    const off = reduce(reduce(loaded, { type: 'select', selection: { kind: 'part', ref: 'R1' } }), { type: 'follow', on: false });
+    const s = focus(off, { note: 'Look', check: 'drc', layer: 'bottom', select: ['part:U6'] });
+    expect(s.focus?.note).toBe('Look');
+    expect([s.drawer, s.layer, s.selection]).toEqual([null, 'all', { kind: 'part', ref: 'R1' }]);
+    // The person's own press of a view button still applies.
+    const own = reduce(off, { type: 'event', event: { type: 'focus', note: 'Opened drc', check: 'drc' }, own: true });
+    expect(own.drawer).toEqual({ check: 'drc' });
+    const on = focus(reduce(off, { type: 'follow', on: true }), { note: 'Look', select: ['part:U6'] });
+    expect(on.selection).toEqual({ kind: 'part', ref: 'U6' });
+  });
+});

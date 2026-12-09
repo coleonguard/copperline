@@ -48,8 +48,6 @@ Read before you edit: board_summary for the overview, get or search for any addr
   - arguments: address, depth?; example `{"address":"net:/VSYS","depth":"short"}`
 - `search` (read, needs `read`): Find parts, nets, findings, threads and changes whose name or text matches; returns addresses with one-line descriptions.
   - arguments: text, limit?; example `{"text":"VSYS"}`
-- `state` (read, needs `read`): Everything the studio shows: board, mode, history, threads, results. Large: prefer the narrower reads.
-  - arguments: none; example `{}`
 - `move_part` (design, needs `propose`): Move and/or rotate a part. Always a proposal the person accepts or rejects.
   - arguments: ref, x_mm, y_mm, rot_deg, summary; example `{"ref":"U6","x_mm":120,"y_mm":95,"rot_deg":0,"summary":"Move U6"}`
 - `add_track` (design, needs `propose`): Add one straight track segment on a copper layer, on an existing net. Applies in Watch mode; a proposal after take-over, on a locked part, or without apply.

@@ -146,7 +146,7 @@ export const antenna: CheckAdapter = {
       .sort((p, q) => p.d - q.d);
     for (const { f, d } of close) {
       items.push({ severity: 'warning', ref: f.ref, x_mm: f.x_mm, y_mm: f.y_mm,
-        message: `${f.ref} ${f.value} is ${r1(d)} mm from the antenna's clear area (${r1(area(f.courtyard))} mm²): anything metal there (a screw, a can, a holder) detunes it` });
+        from_design: { value: f.value }, message: `${f.ref} is ${r1(d)} mm from the antenna's clear area (${r1(area(f.courtyard))} mm²): anything metal there (a screw, a can, a holder) detunes it` });
     }
 
     // The distance map, out to the last ring.

@@ -153,6 +153,10 @@ What an agent can do:
 - **Trying things.** `preview` runs edits on a scratch copy and returns how the chosen checks would change,
   without touching the project. `run_checks` can run as a job.
 
+Permissions bind agents that work through Copperline. They are not a sandbox: an agent that also has a
+shell runs as you, so it could read `~/.copperline/session.json` (your token) or edit the board files
+directly. Give such agents the shell access you would give them anyway.
+
 Anything else speaks the same API over HTTP (`POST /api/read/<name>`, `POST /api/do/<name>` with a bearer
 token) or the CLI: `copperline read get '{"address":"part:U6"}'`, `copperline do ...`. Run
 `copperline docs` for the reference.

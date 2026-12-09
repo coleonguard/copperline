@@ -67,8 +67,14 @@ export function opsFor(action: string, args: Record<string, unknown>): Op[] {
   throw new HttpError(400, `${action} has no edit`);
 }
 
-/** A reply button, new or older form, as the engine stores it. */
-function toActionInput(b: Button): ActionInput {
+/** A reply button, new or older form, as the engine stores it. It may carry only what its sender may do itself. */
+function toActionInput(b: Button, ctx: Ctx): ActionInput {
+  const kind = b.action ?? (b.move_part ? 'move_part' : b.add_track ? 'add_track' : b.delete_track ? 'delete_track' : b.set_lock ? 'set_lock' : undefined);
+  const carried = kind ? decl(kind) : undefined;
+  if (carried && ctx.principal.kind === 'agent') {
+    const need: Permission = carried.kind === 'design' ? 'propose' : carried.permission;
+    if (!ctx.grants.includes(need)) throw new HttpError(403, `${kind} needs the ${need} permission, so a button cannot carry it either`);
+  }
   const legacy = b.move_part ? opsFor('move_part', b.move_part) : b.add_track ? opsFor('add_track', b.add_track)
     : b.delete_track ? opsFor('delete_track', b.delete_track) : b.set_lock ? opsFor('set_lock', b.set_lock) : undefined;
   const base = { label: b.label, ...(b.summary ? { summary: b.summary } : {}) };
@@ -170,7 +176,7 @@ export function makeHandlers(deps: Deps): { handlers: Record<string, Handler>; n
           const key = a.id.slice(check!.length + 2);
           const i = v.table?.rows.findIndex((r) => String(r[0]) === key) ?? -1;
           if (!v.table || i < 0) throw new HttpError(404, `no row ${key} in ${check}`);
-          return { address, check, columns: v.table.columns, row: v.table.rows[i], refs: v.table.refs?.[i], nets: v.table.nets?.[i] };
+          return { address, check, columns: v.table.columns, refs: v.table.refs?.[i], nets: v.table.nets?.[i], from_design: { row: v.table.rows[i] } };
         }
         const [panel, mark] = restId;
         const m = v.charts?.flatMap((c) => c.panels[Number(panel)]?.marks ?? []).find((x) => x.label.toLowerCase().includes((mark ?? '').toLowerCase()));
@@ -208,7 +214,8 @@ export function makeHandlers(deps: Deps): { handlers: Record<string, Handler>; n
     const problems = items.filter((i) => full || i.severity !== 'info').map((i) => ({ address: `finding:${v.check}/${i.key}`, ...i }));
     return {
       ...rest, address: `check:${v.check}`, text: checkLine(v), ...capped(problems),
-      ...(table ? { table: full ? table : { columns: table.columns, rows: table.rows.length } } : {}),
+      // Table cells quote the design (values, footprints, notes): rows go under from_design.
+      ...(table ? { table: { columns: table.columns, rows: table.rows.length }, ...(full ? { from_design: { table_rows: table.rows } } : {}) } : {}),
       ...(field ? { map: { kind: field.kind, unit: field.unit, min: field.min, max: field.max, note: field.note } } : {}),
       ...(charts?.length ? { charts: charts.length } : {}),
     };
@@ -221,10 +228,13 @@ export function makeHandlers(deps: Deps): { handlers: Record<string, Handler>; n
     // A message that mentions someone is only for them.
     return !a.mentions?.length || a.mentions.includes(ctx.principal.name.toLowerCase());
   };
+  // The feed lives in memory and its numbering restarts with the studio, so the cursors agents hold carry this
+  // launch's epoch: a cursor from an earlier launch reads this launch from its start, and none is ever skipped.
+  const EPOCH = Date.now() * 1000;
+  const toCursor = (seq: number): number => EPOCH + seq;
+  const fromCursor = (cursor: number | undefined): number => (cursor !== undefined && cursor >= EPOCH ? cursor - EPOCH : 0);
   const feed = async (ctx: Ctx, after: number, timeout_ms: number, keep: (a: Activity) => boolean) => {
     const end = Date.now() + timeout_ms;
-    // A cursor past anything this run of the studio has produced is from before a restart: start over.
-    if (after > project.activitySeq()) after = 0;
     deps.onListen(1);
     try {
       for (;;) {
@@ -332,11 +342,12 @@ export function makeHandlers(deps: Deps): { handlers: Record<string, Handler>; n
     // threads
     get_threads: async ({ all }) => Promise.all(project.threads().filter((t) => all === true || !t.resolved).map(threadView)),
     reply: async ({ thread_id, text, actions }, ctx) =>
-      threadView(await project.say(String(thread_id), ctx.author, String(text), ((actions as Button[] | undefined) ?? []).map(toActionInput))),
+      threadView(await project.say(String(thread_id), ctx.author, String(text), ((actions as Button[] | undefined) ?? []).map((b) => toActionInput(b, ctx)))),
     comment: async ({ anchor, text, actions }, ctx) => {
       const { anchor: a, at } = toAnchor(anchor);
+      // Check the buttons before anything is written.
+      const buttons = ((actions as Button[] | undefined) ?? []).map((b) => toActionInput(b, ctx));
       const t = await project.comment(ctx.author, a, String(text), at ? { at } : {});
-      const buttons = ((actions as Button[] | undefined) ?? []).map(toActionInput);
       return threadView(buttons.length ? await project.say(t.id, ctx.author, '', buttons) : t);
     },
     ask: async ({ question, choices, anchor, timeout_s }, ctx) => {
@@ -362,16 +373,16 @@ export function makeHandlers(deps: Deps): { handlers: Record<string, Handler>; n
     // feed
     next_events: async ({ after, kinds, timeout_s }, ctx) => {
       const want = Array.isArray(kinds) && kinds.length ? new Set(kinds.map(String)) : undefined;
-      const r = await feed(ctx, num(after) ?? 0, (num(timeout_s) ?? 45) * 1000, (a) => !want || want.has(a.kind));
-      const events = r.events.map(({ data, ...a }) => ({ ...a, ...(data ? { data } : {}) }));
-      return { events, next_after: r.next_after, ...(events.length ? {} : { note: 'Nothing yet. Call again to keep listening.' }) };
+      const r = await feed(ctx, fromCursor(num(after)), (num(timeout_s) ?? 45) * 1000, (a) => !want || want.has(a.kind));
+      const events = r.events.map(({ data, seq, ...a }) => ({ seq: toCursor(seq), ...a, ...(data ? { data } : {}) }));
+      return { events, next_after: toCursor(r.next_after), ...(events.length ? {} : { note: 'Nothing yet. Call again to keep listening.' }) };
     },
     wait_for_activity: async ({ after, timeout_s }, ctx) => {
-      const r = await feed(ctx, num(after) ?? 0, (num(timeout_s) ?? 45) * 1000, (a) => LEGACY_ACTIVITY.has(a.kind));
-      const activity = r.events.map(({ seq, at_ms, kind, thread, change, text }) => ({ seq, at_ms, kind, ...(thread ? { thread } : {}), ...(change ? { change } : {}), ...(text ? { text } : {}) }));
+      const r = await feed(ctx, fromCursor(num(after)), (num(timeout_s) ?? 45) * 1000, (a) => LEGACY_ACTIVITY.has(a.kind));
+      const activity = r.events.map(({ seq, at_ms, kind, thread, change, text }) => ({ seq: toCursor(seq), at_ms, kind, ...(thread ? { thread } : {}), ...(change ? { change } : {}), ...(text ? { text } : {}) }));
       const ids = new Set(activity.map((a) => a.thread).filter(Boolean));
       const threads = ids.size ? await Promise.all(project.threads().filter((t) => ids.has(t.id)).map(threadView)) : [];
-      return { activity, threads, next_after: r.next_after, ...(activity.length ? {} : { note: 'Nothing yet. Call again to keep listening.' }) };
+      return { activity, threads, next_after: toCursor(r.next_after), ...(activity.length ? {} : { note: 'Nothing yet. Call again to keep listening.' }) };
     },
 
     // view

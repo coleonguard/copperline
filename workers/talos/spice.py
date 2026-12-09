@@ -124,7 +124,7 @@ def main() -> int:
             ok = r.verdict == "pass"
             failing += 0 if ok else 1
             values = ", ".join(f"{key} {x:.3f}" for key, x in r.values.items())
-            items.append({"severity": "info" if ok else "error", "message": f"{bench_id} {r.case}: {r.verdict} ({values}). {b.question}"})
+            items.append({"severity": "info" if ok else "error", "message": f"{bench_id} {r.case}: {r.verdict} ({values})", "from_design": {"question": b.question}})
             if paired:
                 c = chart(len(rows), runs[k])
                 if c:

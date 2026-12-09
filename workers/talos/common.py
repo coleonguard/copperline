@@ -42,13 +42,19 @@ def table(columns: list, rows: list) -> dict:
 _NUMBER = re.compile(r"(?<![\w/])[-−+]?\d+(?:[.,]\d+)?\s*(?:%|[a-zA-Zµ°Ω²³/·]+)?")
 
 
+_PAD = re.compile(r"\b(pad|pin)s?\s+#?([A-Za-z0-9]+)", re.I)
+
+
 def finding_key(item: dict) -> str:
     """What a finding is about, never its measured numbers, so a re-run with new values keeps the key."""
-    text = f"{item.get('ref') or ''} {_NUMBER.sub(' ', str(item.get('message', '')))}"
+    message = str(item.get("message", ""))
+    # A pad or pin number names what the finding is about: kept (as "pad3") and put up front.
+    pads = [f"{m.group(1).lower()}{m.group(2).lower()}" for m in _PAD.finditer(message)]
+    text = f"{item.get('ref') or ''} {' '.join(pads)} {_NUMBER.sub(' ', _PAD.sub(' ', message))}"
     text = unicodedata.normalize("NFKD", text.lower())
     words = [w for w in re.split(r"[^a-z0-9]+", text) if w]
     words = [w for i, w in enumerate(words) if i == 0 or w != words[0] or i > 1]
-    return "-".join(words)[:60].rstrip("-") or "finding"
+    return "-".join(words)[:80].rstrip("-") or "finding"
 
 
 def with_keys(items: list) -> list:

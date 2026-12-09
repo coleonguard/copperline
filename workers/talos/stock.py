@@ -42,7 +42,8 @@ def main() -> int:
     for ref, (value, fp) in sorted(parts.items(), key=lambda kv: natural(kv[0])):
         m = [r for r in rows if fnmatch.fnmatchcase(value, r["value"]) and fnmatch.fnmatchcase(fp, r["footprint"])]
         if len(m) != 1:
-            items.append({"severity": "error", "ref": ref, "message": f"{ref} ({value}, {fp}): {'no' if not m else len(m)} sourcing rows match"})
+            items.append({"severity": "error", "ref": ref, "message": f"{ref}: {'no' if not m else len(m)} sourcing rows match its value and footprint",
+                          "from_design": {"value": value, "footprint": fp}})
             continue
         r = m[0]
         if r["assembly"] == "jlc":
@@ -51,7 +52,8 @@ def main() -> int:
         elif r["assembly"] in ("not_placed", "jlc_global"):
             sev = "info" if r["risk"] else "error"
             what = "not placed by JLCPCB" if r["assembly"] == "not_placed" else "global sourcing (JLCPCB buys, then places)"
-            items.append({"severity": sev, "ref": ref, "message": f"{ref} {value}: {what}: {r['note']} ({r['risk'] or 'no risk ID'})"})
+            items.append({"severity": sev, "ref": ref, "message": f"{ref}: {what} ({r['risk'] or 'no risk ID'})",
+                          "from_design": {"value": value, "note": r["note"]}})
             label = "not placed" if r["assembly"] == "not_placed" else "global"
             other.setdefault((r["lcsc"] or "", value, fp, label), []).append(ref)
         elif r["assembly"] != "board_feature":

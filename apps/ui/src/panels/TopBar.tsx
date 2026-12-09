@@ -14,9 +14,11 @@ interface Props {
   agentName?: string | null;
   agents?: Presence[];
   onConnect?: () => void;
+  follow?: boolean;
+  onFollow?: (on: boolean) => void;
 }
 
-export function TopBar({ project, mode, focus, history, connected, now_ms, onTakeOver, onHandBack, listening = false, agentName, agents = [], onConnect }: Props) {
+export function TopBar({ project, mode, focus, history, connected, now_ms, onTakeOver, onHandBack, listening = false, agentName, agents = [], onConnect, follow = true, onFollow }: Props) {
   const agent = history.find((c) => c.author.kind === 'agent')?.author;
   const known = agentName ?? (agent?.kind === 'agent' ? agent.name : null);
   const name = known ?? 'Agent';
@@ -36,6 +38,8 @@ export function TopBar({ project, mode, focus, history, connected, now_ms, onTak
         <span className="agents" aria-label="Agents connected">
           {agents.slice(0, 3).map((a) => <span key={a.name} className="agent-chip" title={a.focus ? `Last: ${a.focus}` : undefined}>{a.name}</span>)}
           {agents.length > 3 ? <span className="dim">+{agents.length - 3}</span> : null}
+          {onFollow ? <button className={`link${follow ? ' on' : ''}`} aria-pressed={follow} title="Let the agent open results, change layers and select things on your screen"
+            onClick={() => onFollow(!follow)}>{follow ? 'Following' : 'Follow'}</button> : null}
         </span>
       ) : null}
       {onConnect ? <button className="tb" onClick={onConnect}>Connect agent</button> : null}

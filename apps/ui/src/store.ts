@@ -31,10 +31,13 @@ export interface State {
   view: View;
   /** Agents seen in the last few minutes. */
   agents: Presence[];
+  /** Whether an agent's view actions move the person's view, or only show as its focus. */
+  follow: boolean;
 }
 export type Action =
   | { type: 'loaded'; state: StudioSnapshot }
-  | { type: 'event'; event: StreamEvent; now_ms?: number }
+  | { type: 'event'; event: StreamEvent; now_ms?: number; /** The person's own press, applied even when not following. */ own?: boolean }
+  | { type: 'follow'; on: boolean }
   | { type: 'connected'; connected: boolean }
   | { type: 'error'; error: string | null }
   | { type: 'select'; selection: Selection }
@@ -48,7 +51,7 @@ export type Action =
 export const initial: State = {
   loaded: false, connected: false, error: null, project: null, mode: 'watch', board: null, prevBoard: null,
   history: [], outside: null, evidence: [], focus: null, selection: null, layer: 'all',
-  threads: [], listening: false, drawer: null, openThread: null, commentMode: false, draft: null, view: 'layout', agents: [],
+  threads: [], listening: false, drawer: null, openThread: null, commentMode: false, draft: null, view: 'layout', agents: [], follow: true,
 };
 
 /** What a selection is called in the agent API. */
@@ -103,6 +106,7 @@ export function reduce(s: State, a: Action): State {
     case 'select': return { ...s, selection: a.selection };
     case 'layer': return { ...s, layer: a.layer };
     case 'view': return { ...s, view: a.view };
+    case 'follow': return { ...s, follow: a.on };
     case 'event': {
       const e = a.event;
       switch (e.type) {
@@ -114,6 +118,7 @@ export function reduce(s: State, a: Action): State {
         case 'mode': return { ...s, mode: e.mode };
         case 'focus': {
           const { type: _t, ...f } = e;
+          if (!s.follow && !a.own) return { ...s, focus: { ...f, at_ms: a.now_ms ?? Date.now() } };
           // An agent's view action: open a check (at a finding, by its key), show a layer, select something.
           const byKey = f.check && f.finding ? s.evidence.find((v) => v.check === f.check)?.items.findIndex((i) => i.key === f.finding) : undefined;
           const item = f.item ?? (byKey !== undefined && byKey >= 0 ? byKey : undefined);
@@ -144,8 +149,11 @@ export function reduce(s: State, a: Action): State {
   return s;
 }
 
+const FOLLOW_KEY = 'copperline-follow';
+const savedFollow = (): boolean => { try { return localStorage.getItem(FOLLOW_KEY) !== 'off'; } catch { return true; } };
+
 export function useStudio(opts: { passive?: boolean } = {}) {
-  const [state, dispatch] = useReducer(reduce, initial);
+  const [state, dispatch] = useReducer(reduce, initial, (s) => ({ ...s, follow: savedFollow() }));
   const load = useCallback(() => {
     api.state().then((st) => dispatch({ type: 'loaded', state: st }), (e: Error) => dispatch({ type: 'error', error: e.message }));
   }, []);
@@ -178,6 +186,7 @@ export function useStudio(opts: { passive?: boolean } = {}) {
     handBack: () => guard(api.mode('watch')),
     setLock: (ref: string, locked: boolean) => guard(api.setLock(ref, locked)),
     setView: (view: View) => dispatch({ type: 'view', view }),
+    setFollow: (on: boolean) => { try { localStorage.setItem(FOLLOW_KEY, on ? 'on' : 'off'); } catch { /* private mode */ } dispatch({ type: 'follow', on }); },
     runChecks: () => guard(api.runChecks()),
     dismissError: () => dispatch({ type: 'error', error: null }),
     setDrawer: (drawer: Drawer) => dispatch({ type: 'drawer', drawer }),
@@ -200,7 +209,7 @@ export function useStudio(opts: { passive?: boolean } = {}) {
     act: (thread: string, message: string, index: number) => {
       // A view button (open a check, show a layer…) also does its thing here, on the person's screen.
       const b = state.threads.find((t) => t.id === thread)?.messages.find((m) => m.id === message)?.actions[index];
-      if (b?.action) applyView(b.action, b.args ?? {}, (event) => dispatch({ type: 'event', event }));
+      if (b?.action) applyView(b.action, b.args ?? {}, (event) => dispatch({ type: 'event', event, own: true }));
       guard(api.act(thread, message, index));
     },
     resolve: (thread: string, resolved: boolean) => guard(api.resolve(thread, resolved)),

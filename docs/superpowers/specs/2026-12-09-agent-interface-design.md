@@ -309,6 +309,11 @@ mechanism, and the event feed's storage.
 
 ## 7. Open
 
+- Residual risk (review, 2026-12-09): permissions bind agents that act through the studio. An agent with a
+  shell of its own runs as the person's OS user and can read the launch token in `~/.copperline/session.json`
+  or edit files directly; that is outside what a local studio can enforce. Documented in the README.
+- "Follow the agent" is on by default (a toggle in the top bar, remembered per browser).
+
 - Whether "follow the agent" (the person's view moving with the agent's focus) should be on by default in
   Watch mode.
 - Whether `see_my_view` should be on by default (it is in this draft: the agent works much better with it,

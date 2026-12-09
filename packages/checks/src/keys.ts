@@ -4,12 +4,16 @@ import type { Evidence, EvidenceItem } from './types.js';
 const NUMBER = /(?<![\w/])[-−+]?\d+(?:[.,]\d+)?\s*(?:%|[a-zA-Zµ°Ω²³/·]+)?/g;
 
 /** A finding's key: what it is about, never its measured numbers, so a re-run with new values keeps it. */
+// A pad or pin number names what the finding is about, so it is kept (as "pad3") and put up front.
+const PAD = /\b(pad|pin)s?\s+#?([A-Za-z0-9]+)/gi;
+
 export function findingKey(item: Pick<EvidenceItem, 'message' | 'ref'> & Partial<EvidenceItem>): string {
-  const text = `${item.ref ?? ''} ${item.message.replace(NUMBER, ' ')}`;
+  const pads = [...item.message.matchAll(PAD)].map((m) => `${m[1]!.toLowerCase()}${m[2]!.toLowerCase()}`);
+  const text = `${item.ref ?? ''} ${pads.join(' ')} ${item.message.replace(PAD, ' ').replace(NUMBER, ' ')}`;
   const words = text.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter(Boolean);
   // A ref repeated at the start of the message is said once.
   const out = words.filter((w, i) => i === 0 || w !== words[0] || i > 1);
-  return out.join('-').slice(0, 60).replace(/-+$/, '') || 'finding';
+  return out.join('-').slice(0, 80).replace(/-+$/, '') || 'finding';
 }
 
 /** Items with a key each: the check's own when it set one, otherwise findingKey, made unique with -2, -3… */

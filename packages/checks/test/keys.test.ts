@@ -54,3 +54,16 @@ describe('headlines live with the checks', () => {
     expect(headlineFor(id)(ev(id, metrics))).toEqual(want);
   });
 });
+
+describe('keys of findings that differ only by pad', () => {
+  const drc = (pad: number, actual: number) => ({ severity: 'error' as const, ref: 'U6',
+    message: `Clearance violation (netclass 'Default' clearance 0.2000 mm; actual ${actual} mm) Rectangle on F.Cu, Pad ${pad} [I2C_SDA] of U6 on F.Cu and track [GND] on F.Cu` });
+  it('tell the pads apart, so fixing one never hands its key to the other', () => {
+    const both = withKeys([drc(3, 0.15), drc(7, 0.12)]).map((i) => i.key);
+    expect(both[0]).not.toBe(both[1]);
+    expect(both.every((k) => !/-\d+$/.test(k!))).toBe(true);
+    const onlySeven = withKeys([drc(7, 0.18)]).map((i) => i.key);
+    expect(onlySeven).toEqual([both[1]]);
+    expect(both[0]).toMatch(/^u6-pad3-/);
+  });
+});

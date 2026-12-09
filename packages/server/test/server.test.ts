@@ -88,8 +88,9 @@ describe('server', () => {
   it('runs a comment thread: person comments, agent offers actions, person presses one', async () => {
     const agent = (path: string, body: unknown) => fetch(s.url + path, { method: 'POST', headers: { authorization: `Bearer ${s.agentToken}`, 'content-type': 'application/json', 'x-copperline-agent': 'Claude Code' }, body: JSON.stringify(body) });
     const t = (await (await api('/api/do/person_comment', { anchor: 'part:U6', text: 'Room to the edge?' })).json()) as { id: string };
-    const seq = ((await (await agent('/api/read/wait_for_activity', { timeout_s: 0.01 })).json()) as { next_after: number }).next_after;
-    expect(seq).toBe(1);
+    const first = (await (await agent('/api/read/wait_for_activity', { timeout_s: 0.01 })).json()) as { next_after: number; activity: { kind: string; text: string }[] };
+    expect(first.activity).toEqual([expect.objectContaining({ kind: 'message', text: 'Room to the edge?' })]);
+    const seq = first.next_after;
     const waiting = agent('/api/read/wait_for_activity', { after: seq, timeout_s: 5 }).then((r) => r.json()) as Promise<{ activity: { kind: string; text?: string }[] }>;
     await new Promise((r) => setTimeout(r, 50));
     const state = (await (await api('/api/read/state')).json()) as { listening: boolean; threads: unknown[]; board: { footprints: { ref: string; x_mm: number; y_mm: number; rot_deg: number }[] } };

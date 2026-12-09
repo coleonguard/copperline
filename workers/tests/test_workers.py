@@ -257,3 +257,6 @@ class FindingKeyTest(unittest.TestCase):
         self.assertEqual(common.finding_key({"message": "U6 is 3.4 mm from H2"}), "u6-is-from-h2")
         self.assertEqual([i["key"] for i in common.with_keys([{"message": "Clearance 0.1 mm", "ref": "U6"}, {"message": "Clearance 0.12 mm", "ref": "U6"}])],
                          ["u6-clearance", "u6-clearance-2"])
+        # The same string packages/checks/src/keys.ts gives for this DRC message.
+        drc = "Clearance violation (netclass 'Default' clearance 0.2000 mm; actual 0.15 mm) Rectangle on F.Cu, Pad 3 [I2C_SDA] of U6 on F.Cu and track [GND] on F.Cu"
+        self.assertEqual(common.finding_key({"ref": "U6", "message": drc}), "u6-pad3-clearance-violation-netclass-default-clearance-actual-rectangle-on-f-cu")
