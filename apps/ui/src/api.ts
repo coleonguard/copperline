@@ -1,5 +1,5 @@
 import { decl } from '@copperline/agent-api';
-import type { Board3dInfo, Anchor, Change, EvidenceView, FabExport, Mode, ScreenContext, StreamEvent, StudioSnapshot, Thread } from './types';
+import type { Board3dInfo, Anchor, Change, EvidenceView, FabExport, LayoutJob, Mode, ScreenContext, StreamEvent, StudioSnapshot, Thread } from './types';
 
 const KEY = 'copperline-token';
 
@@ -52,6 +52,10 @@ export const api = {
   act: (thread: string, message: string, index: number) => act<Thread>('press', { thread_id: thread, message_id: message, index }),
   resolve: (thread: string, resolved: boolean) => act<Thread>('person_resolve', { thread_id: thread, resolved }),
   exportFab: (force: boolean) => act<FabExport>('export_fab', { force }),
+  /** Start a layout job; the studio streams it as `layout` events and it ends as a proposal. */
+  runLayout: (kind: LayoutJob['kind'], args: Record<string, unknown>) =>
+    act<LayoutJob>({ place: 'place', route: 'route', repair: 'repair_routes', silk: 'clean_silk', marks: 'draw_marks' }[kind], args),
+  stopLayout: (id: string) => act<LayoutJob>('stop_layout_job', { job: id }),
   refreshStock: () => act<{ parts: number; missing: string[]; checked: string }>('refresh_stock'),
   reportView: (context: ScreenContext) => act('report_view', { context }),
   // Files, not capabilities: pictures and models the views draw.

@@ -303,3 +303,20 @@ span.chip { cursor: default; } span.chip:hover { color: #7D828A; border-color: #
 @media (prefers-reduced-motion: reduce) { .spin, .dots i { animation: none; } }
 .timeline .calls li { grid-template-columns: 14px auto minmax(0, 1fr) auto; }
 .timeline.chat li.msg.cont { margin-top: -8px; }
+
+/* Layout jobs: the Run menu on the board, the live job card, its collapsed line. */
+.board-tools { position: absolute; right: 166px; top: 16px; z-index: 6; }
+.run { position: relative; }
+.run-btn { background: rgba(8, 9, 10, .82); display: inline-flex; align-items: center; gap: 8px; }
+.run-btn.running { border-color: var(--hover); }
+.run-menu { position: absolute; right: 0; top: calc(100% + 6px); min-width: 168px; padding: 6px; border: 1px solid var(--edge); border-radius: 10px;
+  background: rgba(12, 13, 15, .97); box-shadow: 0 12px 32px rgba(0, 0, 0, .45); display: flex; flex-direction: column; gap: 2px; }
+.run-scope { padding: 4px 8px 6px; font-size: 11px; border-bottom: 1px solid var(--line); margin-bottom: 4px; display: flex; gap: 6px; }
+.run-item { background: none; border: 0; color: var(--text); text-align: left; padding: 7px 8px; border-radius: 6px; font: 500 12px Inter, sans-serif; cursor: pointer; }
+.run-item:hover, .run-item:focus-visible { background: #16181B; outline: none; }
+.snapshot .board-tools { display: none; }
+.job .bar { height: 2px; background: var(--line); border-radius: 2px; margin: 8px 0 6px; overflow: hidden; }
+.job .bar > span { display: block; height: 100%; background: var(--text); transition: width .3s ease; }
+.job-score { display: flex; flex-wrap: wrap; gap: 4px 10px; font: 12px 'JetBrains Mono', monospace; color: var(--text); }
+.job-note { margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.job-detail { padding: 4px 0 2px 18px; display: flex; flex-direction: column; gap: 4px; font-size: 12px; }

@@ -1,6 +1,6 @@
 /** WebGL board scene (PixiJS 8). Board millimetres are world units; the view zooms and pans the world. */
 import { Application, Container, Graphics, Sprite, Text, Texture } from 'pixi.js';
-import type { Board, Change, Field, Footprint, Pt, Selection, Track } from '../types';
+import type { Board, Change, Field, Footprint, Pt, Selection, Track, Via } from '../types';
 import { diffBoards, GLIDE, routeDelays, SETTLE } from './animate';
 import { layerOrder, layerStyle, layerTint } from './layers';
 import { contour, fieldColor } from '../viz/contour';
@@ -71,6 +71,7 @@ export class BoardScene {
   private highlight = new Graphics();
   private ghosts = new Graphics();
   private ghostFill = new Graphics();
+  private ghostCopper = new Graphics();
   private ghostLabels = new Container();
   private markG = new Graphics();
   private markLabels = new Container();
@@ -240,7 +241,7 @@ export class BoardScene {
   // ---- building ------------------------------------------------------------------------------------
 
   private build(board: Board): void {
-    const keep = new Set<Container>([this.fieldC, this.highlight, this.ghostFill, this.ghosts, this.ghostLabels, this.markG, this.markLabels]);
+    const keep = new Set<Container>([this.fieldC, this.highlight, this.ghostFill, this.ghostCopper, this.ghosts, this.ghostLabels, this.markG, this.markLabels]);
     this.world.removeChildren().forEach((c) => { if (!keep.has(c)) c.destroy({ children: true }); });
     this.copper.clear();
     this.fps.clear();
@@ -274,7 +275,7 @@ export class BoardScene {
     this.world.addChild(this.viaLayer, this.fieldC);
     this.parts = new Container();
     for (const f of board.footprints) this.parts.addChild(this.buildFootprint(f));
-    this.world.addChild(this.parts, this.markG, this.markLabels, this.highlight, this.ghostFill, this.ghosts, this.ghostLabels);
+    this.world.addChild(this.buildMarks(board), this.parts, this.markG, this.markLabels, this.highlight, this.ghostFill, this.ghostCopper, this.ghosts, this.ghostLabels);
     this.applyLayers();
     this.drawMarks();
     this.drawHighlight();
@@ -497,11 +498,27 @@ export class BoardScene {
   private drawGhosts(): void {
     const g = this.ghosts.clear();
     this.ghostFill.clear();
+    const cu = this.ghostCopper.clear();
     this.ghostLabels.removeChildren().forEach((c) => c.destroy());
     const b = this.board;
     if (!b) return;
     const px = 1 / this.scale;
+    const label = (text: string, x: number, y: number, size: number, alpha = 0.9) => {
+      const t = new Text({ text, style: { fontFamily: 'JetBrains Mono', fontSize: 48, fill: C.white } });
+      t.anchor.set(0.5);
+      t.scale.set(size / 48);
+      t.position.set(x, y);
+      t.alpha = alpha;
+      this.ghostLabels.addChild(t);
+    };
+    const rect = (x0: number, y0: number, x1: number, y1: number) => {
+      const c: Pt[] = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+      c.forEach((a, i) => dashed(g, a, c[(i + 1) % 4]!, 4 * px, 3 * px));
+    };
+    const removed: { tracks: Track[]; vias: Via[] } = { tracks: [], vias: [] };
     for (const ch of this.proposals) {
+      // A layout job's result (or one running now) has too many edits for arrows and labels: new copper is drawn as copper.
+      const many = ch.id === 'job' || ch.ops.length > 30;
       for (const op of ch.ops) {
         if (op.kind === 'move_part') {
           const f = b.footprints.find((x) => x.ref === op.ref);
@@ -511,29 +528,60 @@ export class BoardScene {
           const s = Math.sin(op.rot_deg * deg);
           const moved = local.map(([x, y]) => [op.x_mm + x * c + y * s, op.y_mm - x * s + y * c] as Pt);
           moved.forEach((a, i) => dashed(g, a, moved[(i + 1) % moved.length]!, 5 * px, 4 * px));
-          // What an agent is only trying gets a soft fill so even a small part shows.
-          if (ch.id === 'trying') this.ghostFill.poly(moved.flat()).fill({ color: C.white, alpha: 0.14 });
-          dashed(g, [f.x_mm, f.y_mm], [op.x_mm, op.y_mm], 2 * px, 4 * px);
-          const t = new Text({ text: ch.id === 'trying' ? `${op.ref} ?` : op.ref, style: { fontFamily: 'JetBrains Mono', fontSize: 48, fill: C.white } });
-          t.anchor.set(0.5);
-          t.scale.set(Math.max(0.45, 11 * px) / 48);
-          t.position.set(op.x_mm, op.y_mm);
-          t.alpha = 0.9;
-          this.ghostLabels.addChild(t);
+          // What an agent is only trying, or a job is still working on, gets a soft fill so even a small part shows.
+          if (ch.id === 'trying' || ch.id === 'job') this.ghostFill.poly(moved.flat()).fill({ color: C.white, alpha: ch.id === 'job' ? 0.1 : 0.14 });
+          if (!many) {
+            dashed(g, [f.x_mm, f.y_mm], [op.x_mm, op.y_mm], 2 * px, 4 * px);
+            label(ch.id === 'trying' ? `${op.ref} ?` : op.ref, op.x_mm, op.y_mm, Math.max(0.45, 11 * px));
+          }
         } else if (op.kind === 'add_track') {
-          dashed(g, [op.x1_mm, op.y1_mm], [op.x2_mm, op.y2_mm], 5 * px, 4 * px);
+          if (many) cu.moveTo(op.x1_mm, op.y1_mm).lineTo(op.x2_mm, op.y2_mm).stroke({ width: op.width_mm, color: layerTint(op.layer), alpha: 0.95, cap: 'round' });
+          else dashed(g, [op.x1_mm, op.y1_mm], [op.x2_mm, op.y2_mm], 5 * px, 4 * px);
+        } else if (op.kind === 'add_via') {
+          cu.circle(op.x_mm, op.y_mm, op.size_mm / 2).fill({ color: C.white, alpha: 0.9 }).circle(op.x_mm, op.y_mm, op.drill_mm / 2).fill({ color: C.board });
         } else if (op.kind === 'delete_track') {
           const t = b.tracks.find((x) => x.uuid === op.uuid);
-          if (t) dashed(g, [t.x1_mm, t.y1_mm], [t.x2_mm, t.y2_mm], 3 * px, 3 * px);
+          if (t) { removed.tracks.push(t); if (!many) dashed(g, [t.x1_mm, t.y1_mm], [t.x2_mm, t.y2_mm], 3 * px, 3 * px); }
+        } else if (op.kind === 'delete_via') {
+          const v = b.vias.find((x) => x.uuid === op.uuid);
+          if (v) removed.vias.push(v);
+        } else if (op.kind === 'move_ref_text') {
+          const f = b.footprints.find((x) => x.ref === op.ref);
+          const size = f?.ref_text?.size_mm ?? 0.8;
+          const w = 0.72 * size * op.ref.length;
+          rect(op.x_mm - w / 2, op.y_mm - size / 2, op.x_mm + w / 2, op.y_mm + size / 2);
+          label(op.ref, op.x_mm, op.y_mm, size * 0.9, op.layer ? 0.45 : 0.9);
+          if (f?.ref_text) dashed(g, [f.ref_text.x_mm, f.ref_text.y_mm], [op.x_mm, op.y_mm], 2 * px, 3 * px);
+        } else if (op.kind === 'set_marks') {
+          for (const r of op.rects) {
+            rect(r.x0_mm, r.y0_mm, r.x1_mm, r.y1_mm);
+            if (r.label) label(r.label, (r.x0_mm + r.x1_mm) / 2, (r.y0_mm + r.y1_mm) / 2, Math.max(0.4, 9 * px), 0.75);
+          }
         }
       }
     }
     g.stroke({ width: 1.5 * px, color: C.white, alpha: 0.9 });
-    for (const ch of this.proposals) for (const op of ch.ops) {
-      if (op.kind !== 'delete_track') continue;
-      const t = b.tracks.find((x) => x.uuid === op.uuid);
-      if (t) g.moveTo(t.x1_mm, t.y1_mm).lineTo(t.x2_mm, t.y2_mm).stroke({ width: t.width_mm, color: C.bad, alpha: 0.35, cap: 'round' });
+    for (const t of removed.tracks) g.moveTo(t.x1_mm, t.y1_mm).lineTo(t.x2_mm, t.y2_mm).stroke({ width: t.width_mm, color: C.bad, alpha: 0.35, cap: 'round' });
+    for (const v of removed.vias) g.circle(v.x_mm, v.y_mm, v.size_mm / 2).fill({ color: C.bad, alpha: 0.35 });
+  }
+
+  /** Drawings layout jobs keep on the board (housing and keep-out marks): faint outlines with their labels. */
+  private buildMarks(board: Board): Container {
+    const c = new Container();
+    const g = new Graphics();
+    for (const m of board.marks ?? []) g.rect(m.x0_mm, m.y0_mm, m.x1_mm - m.x0_mm, m.y1_mm - m.y0_mm);
+    g.stroke({ width: 1, color: C.label, alpha: 0.4, pixelLine: true });
+    c.addChild(g);
+    for (const m of board.marks ?? []) {
+      if (!m.label) continue;
+      const t = new Text({ text: m.label, style: { fontFamily: 'JetBrains Mono', fontSize: 48, fill: C.label } });
+      t.anchor.set(0.5, 0);
+      t.scale.set(0.6 / 48);
+      t.position.set((m.x0_mm + m.x1_mm) / 2, m.y0_mm + 0.2);
+      t.alpha = 0.6;
+      c.addChild(t);
     }
+    return c;
   }
 
   private placeFocus(): void {

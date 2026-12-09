@@ -63,14 +63,26 @@ export type TimelineItem =
   | { kind: 'thread'; thread: import('./types').Thread; at_ms: number }
   | { kind: 'message'; thread: import('./types').Thread; message: import('./types').Message; at_ms: number };
 
-export type ActivityItem = TimelineItem | { kind: 'work'; agent: string; calls: import('./types').ToolCall[]; changes: import('./types').Change[]; at_ms: number; end_ms: number; running: boolean };
+export type ActivityItem = TimelineItem | { kind: 'work'; agent: string; calls: import('./types').ToolCall[]; changes: import('./types').Change[]; at_ms: number; end_ms: number; running: boolean }
+  | { kind: 'job'; job: import('./types').LayoutJob; at_ms: number };
 
 /**
  * The Activity column, oldest first like a chat: changes, messages, and between them each stretch of an agent's
  * tool calls gathered into one piece of work. A message or change in between, another agent, or a long pause
  * starts a new piece.
  */
-export function activity(history: import('./types').Change[], threads: import('./types').Thread[], tools: import('./types').ToolCall[] = []): ActivityItem[] {
+export function activity(history: import('./types').Change[], threads: import('./types').Thread[], tools: import('./types').ToolCall[] = [], jobs: import('./types').LayoutJob[] = []): ActivityItem[] {
+  const out = workAndTimeline(history, threads, tools);
+  // Layout jobs: where they ended, or at the end while running.
+  for (const job of [...jobs].sort((a, b) => (a.ended_ms ?? Infinity) - (b.ended_ms ?? Infinity))) {
+    const at_ms = job.state === 'running' ? Infinity : job.ended_ms ?? job.started_ms;
+    const i = out.findIndex((it) => it.at_ms > at_ms);
+    out.splice(i < 0 ? out.length : i, 0, { kind: 'job', job, at_ms });
+  }
+  return out;
+}
+
+function workAndTimeline(history: import('./types').Change[], threads: import('./types').Thread[], tools: import('./types').ToolCall[]): ActivityItem[] {
   const base = timeline(history, threads).reverse();
   const calls = [...tools].sort((a, b) => a.started_ms - b.started_ms);
   const out: ActivityItem[] = [];

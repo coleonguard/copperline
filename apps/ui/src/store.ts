@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useReducer, useRef } from 'react';
 import { api, connect } from './api';
-import type { Anchor, Board, Change, EvidenceView, Mode, Presence, ScreenContext, Selection, StreamEvent, StudioSnapshot, Thread, ToolCall, Trying } from './types';
+import type { Anchor, Board, Change, EvidenceView, LayoutJob, Mode, Presence, ScreenContext, Selection, StreamEvent, StudioSnapshot, Thread, ToolCall, Trying } from './types';
 
 export type View = 'layout' | 'schematic' | 'split' | '3d';
 
@@ -35,6 +35,8 @@ export interface State {
   tools: ToolCall[];
   /** Edits an agent is trying on a scratch copy, drawn as a ghost. */
   trying: Trying | null;
+  /** Layout jobs, running and recent. */
+  layout: LayoutJob[];
   /** Whether an agent's view actions move the person's view, or only show as its focus. */
   follow: boolean;
 }
@@ -55,7 +57,7 @@ export type Action =
 export const initial: State = {
   loaded: false, connected: false, error: null, project: null, mode: 'watch', board: null, prevBoard: null,
   history: [], outside: null, evidence: [], focus: null, selection: null, layer: 'all',
-  threads: [], listening: false, drawer: null, openThread: null, commentMode: false, draft: null, view: 'layout', agents: [], follow: true, tools: [], trying: null,
+  threads: [], listening: false, drawer: null, openThread: null, commentMode: false, draft: null, view: 'layout', agents: [], follow: true, tools: [], trying: null, layout: [],
 };
 
 /** What a selection is called in the agent API. */
@@ -89,7 +91,7 @@ function upsert(history: Change[], c: Change): Change[] {
 export function reduce(s: State, a: Action): State {
   switch (a.type) {
     case 'loaded': {
-      const { project, mode, board, history, outside, evidence: snap, threads, listening, agents, tools } = a.state;
+      const { project, mode, board, history, outside, evidence: snap, threads, listening, agents, tools, layout } = a.state;
       // Snapshots can arrive after live events that are newer (two loads in flight, or an event between the
       // snapshot being built and delivered). Per check, keep the later run; on a tie keep the stale view, so an
       // old verdict is never shown as current again.
@@ -99,7 +101,7 @@ export function reduce(s: State, a: Action): State {
         if (cur.ran_ms !== v.ran_ms) return cur.ran_ms > v.ran_ms ? cur : v;
         return cur.stale ? cur : v;
       });
-      return { ...s, loaded: true, project, mode, board, prevBoard: s.board, history, outside, evidence, threads: threads ?? [], listening: !!listening, agents: agents ?? s.agents, tools: tools ?? s.tools };
+      return { ...s, loaded: true, project, mode, board, prevBoard: s.board, history, outside, evidence, threads: threads ?? [], listening: !!listening, agents: agents ?? s.agents, tools: tools ?? s.tools, layout: layout ?? s.layout };
     }
     case 'drawer': return { ...s, drawer: a.drawer };
     case 'openThread': return { ...s, openThread: a.id, draft: null, commentMode: false };
@@ -139,6 +141,10 @@ export function reduce(s: State, a: Action): State {
           return { ...s, tools };
         }
         case 'trying': return { ...s, trying: { agent: e.agent, ops: e.ops, at_ms: e.at_ms } };
+        case 'layout': {
+          const i = s.layout.findIndex((j) => j.id === e.job.id);
+          return { ...s, layout: i < 0 ? [...s.layout, e.job].slice(-20) : s.layout.map((j, k) => (k === i ? e.job : j)) };
+        }
         case 'thread': {
           const i = s.threads.findIndex((t) => t.id === e.thread.id);
           const threads = [...s.threads];
@@ -186,6 +192,8 @@ export function useStudio(opts: { passive?: boolean } = {}) {
   }, [state.loaded, state.connected, state.view, state.layer, state.selection, state.drawer]); // eslint-disable-line react-hooks/exhaustive-deps
   const guard = (p: Promise<unknown>): void => { p.then(() => dispatch({ type: 'error', error: null }), (e: Error) => dispatch({ type: 'error', error: e.message })); };
   return {
+    runLayout: (kind: LayoutJob['kind'], args: Record<string, unknown>) => guard(api.runLayout(kind, args)),
+    stopLayout: (id: string) => guard(api.stopLayout(id)),
     state,
     select: (selection: Selection) => dispatch({ type: 'select', selection }),
     setLayer: (layer: string) => dispatch({ type: 'layer', layer }),

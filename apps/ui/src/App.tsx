@@ -12,7 +12,8 @@ import { TopBar } from './panels/TopBar';
 import { SchematicView } from './schematic/SchematicView';
 import { useStudio } from './store';
 import { Tips } from './ui/Info';
-import { attentionOf, tryingChange } from './live';
+import { attentionOf, jobChange, tryingChange } from './live';
+import { RunMenu } from './panels/RunMenu';
 import { Connect } from './panels/Connect';
 import { anchorLabel, anchorPoint, anchorRef, threadPoint } from './threads/anchor';
 import { GoTo } from './threads/RichText';
@@ -42,7 +43,8 @@ export function App() {
   const stage = useRef<HTMLDivElement>(null);
   // A faster tick while an agent call is running, so its timer and the board's marks keep up.
   const busyAgent = s.tools.some((t) => t.state === 'running');
-  useEffect(() => { const t = setInterval(() => setNow(Date.now()), busyAgent ? 500 : 2000); return () => clearInterval(t); }, [busyAgent]);
+  const ticking = busyAgent || s.layout.some((j) => j.state === 'running');
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), ticking ? 500 : 2000); return () => clearInterval(t); }, [ticking]);
   useEffect(() => setNow(Date.now()), [s.focus, s.history, s.threads, s.tools, s.trying]);
 
   const proposals = useMemo(() => s.history.filter((c) => c.state === 'proposed'), [s.history]);
@@ -53,6 +55,7 @@ export function App() {
   }, [s.threads, s.history, s.agents]);
   const marks = useMemo(() => marksFor(s.connected ? s.evidence : [], s.drawer, s.board), [s.evidence, s.drawer, s.board, s.connected]);
   const trying = tryingChange(s.trying, now);
+  const jobGhost = jobChange(s.layout);
   // Between calls the agent is still working until it listens again (or goes quiet).
   const lastCall = s.tools.at(-1);
   const agentWorking = lastCall && (lastCall.state === 'running' || (!s.listening && now - (lastCall.started_ms + (lastCall.ms ?? 0)) < 15_000))
@@ -126,9 +129,11 @@ export function App() {
 
   const stageSize = { w: stage.current?.clientWidth ?? 800, h: stage.current?.clientHeight ?? 600 };
   const board = (
-    <BoardView board={s.board} layer={s.layer} selection={s.selection} proposals={[...(diff ? [diff] : proposals), ...(trying ? [trying] : [])]}
+    <BoardView board={s.board} layer={s.layer} selection={s.selection} proposals={[...(diff ? [diff] : proposals), ...(trying ? [trying] : []), ...(jobGhost ? [jobGhost] : [])]}
       focus={s.focus && now - s.focus.at_ms < 30_000 ? s.focus : attentionOf(s.tools, now)} onSelect={studio.select} onLayer={studio.setLayer}
       commentMode={s.commentMode} onCommentMode={studio.setCommentMode} onPlace={studio.startDraft} goTo={goTo} marks={marks}
+      tools={<RunMenu selection={s.selection} running={s.layout.find((j) => j.state === 'running') ?? null}
+        onRun={studio.runLayout} onStop={studio.stopLayout} />}
       overlay={(at) => {
         const openAt = openThread ? threadPoint(openThread, s.board) : null;
         const draftAt = s.draft ? anchorPoint(s.draft.anchor, s.board) : null;
@@ -161,7 +166,7 @@ export function App() {
       <div className="body">
         <History history={s.history} outside={s.outside} board={s.board} now_ms={now} onAccept={(id) => { setDiffId(null); studio.accept(id); }}
           onReject={(id) => { setDiffId(null); studio.reject(id); }} onDiff={(id) => setDiffId(id === diffId ? null : id)} onAdopt={studio.adopt}
-          threads={s.threads} listening={s.listening} agentName={agentName} tools={s.tools} agents={s.agents} onMessage={(t) => void studio.comment(null, t)} onAct={studio.act}
+          threads={s.threads} listening={s.listening} agentName={agentName} tools={s.tools} agents={s.agents} layout={s.layout} onMessage={(t) => void studio.comment(null, t)} onAct={studio.act}
           onOpenThread={(id) => {
             const t = s.threads.find((x) => x.id === id);
             const p = t ? threadPoint(t, s.board) : null;

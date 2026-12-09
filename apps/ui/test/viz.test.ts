@@ -64,8 +64,8 @@ describe('marksFor', () => {
 
   it('draws nothing with the drawer closed or the evidence stale', () => {
     const v = ev({ check: 'drc', items: [{ severity: 'error', message: 'a', x_mm: 1, y_mm: 2 }] });
-    expect(marksFor([v], null, board)).toEqual({ rings: [], parts: [], nets: [], marks: [] });
-    expect(marksFor([{ ...v, stale: true }], { check: 'drc' }, board)).toEqual({ rings: [], parts: [], nets: [], marks: [] });
+    expect(marksFor([v], null, board)).toEqual({ rings: [], parts: [], nets: [] });
+    expect(marksFor([{ ...v, stale: true }], { check: 'drc' }, board)).toEqual({ rings: [], parts: [], nets: [] });
   });
 });
 

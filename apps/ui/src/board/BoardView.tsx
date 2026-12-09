@@ -27,9 +27,11 @@ interface Props {
   region?: [number, number, number, number];
   /** What the open results drawer shows on the board. */
   marks?: Marks;
+  /** More toolbar buttons, left of Comment (the Run menu). */
+  tools?: ReactNode;
 }
 
-export function BoardView({ board, layer, selection, proposals, focus, onSelect, onLayer, commentMode = false, onPlace, onCommentMode, overlay, goTo, marks = NO_MARKS, region }: Props) {
+export function BoardView({ board, layer, selection, proposals, focus, onSelect, onLayer, commentMode = false, onPlace, onCommentMode, overlay, goTo, marks = NO_MARKS, region, tools}: Props) {
   const [, setViewTick] = useState(0);
   const mode = useRef({ commentMode, onPlace });
   mode.current = { commentMode, onPlace };
@@ -130,6 +132,7 @@ export function BoardView({ board, layer, selection, proposals, focus, onSelect,
         ))}
 
       </nav>
+      {tools ? <div className="board-tools">{tools}</div> : null}
       <button className={`tb comment-btn${commentMode ? ' solid' : ''}`} aria-pressed={commentMode} data-tip="Comment on a spot or part · C"
         onClick={() => onCommentMode?.(!commentMode)}>{commentMode ? 'Click to place · Esc' : 'Comment'}</button>
       <button className="tb fit" data-tip="Fit the board · 0   Layers · [ ]" onClick={() => scene.current?.fit()}>Fit</button>
