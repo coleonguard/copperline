@@ -1,0 +1,32 @@
+import { AnimatePresence, motion } from 'motion/react';
+import { headline, shownVerdict } from '../describe';
+import type { EvidenceView } from '../types';
+
+export function ResultsStrip({ evidence, onSelect }: { evidence: EvidenceView[]; onSelect?: (check: string) => void }) {
+  return (
+    <section className="results" aria-label="Results">
+      {evidence.map((v) => {
+        const h = headline(v);
+        const shown = shownVerdict(v);
+        return (
+          <button key={v.check} className="cell" onClick={() => onSelect?.(v.check)} title={v.assumptions.join('\n')}>
+            <span className="cap">{v.title}</span>
+            <span className="big">
+              <AnimatePresence mode="popLayout" initial={false}>
+                <motion.span key={h.value + shown.word} className={`num ${shown.tone === 'bad' ? 'bad' : shown.tone === 'dim' ? 'dim' : ''}`}
+                  initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.35, ease: [0.2, 0.8, 0.2, 1] }}>
+                  {v.stale || v.verdict === 'unknown' ? '—' : h.value}
+                </motion.span>
+              </AnimatePresence>
+              <span className="unit">{v.stale || v.verdict === 'unknown' ? '' : h.unit}</span>
+            </span>
+            <span className="verdict">
+              <span className={shown.tone}>{shown.word}</span>
+              {v.regressions.length > 0 && !v.stale ? <span className="worse" title={`Worse than the last pass: ${v.regressions.join(', ')}`}>worse</span> : null}
+            </span>
+          </button>
+        );
+      })}
+    </section>
+  );
+}

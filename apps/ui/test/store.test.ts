@@ -1,0 +1,40 @@
+import { describe, expect, it } from 'vitest';
+import { initial, reduce } from '../src/store';
+import { change, ev } from './fixtures';
+
+const board = { layers: [], outline: [], footprints: [], tracks: [], vias: [], zones: [], nets: [] };
+const loaded = reduce(initial, { type: 'loaded', state: { project: { name: 'TL-SN-002', dir: '/x' }, mode: 'watch', board, history: [], outside: null, evidence: [ev({})] } });
+
+describe('reduce', () => {
+  it('puts new changes first and updates existing ones in place', () => {
+    let s = reduce(loaded, { type: 'event', event: { type: 'change', change: change({ id: 'a' }) } });
+    s = reduce(s, { type: 'event', event: { type: 'change', change: change({ id: 'b' }) } });
+    s = reduce(s, { type: 'event', event: { type: 'change', change: change({ id: 'a', state: 'applied' }) } });
+    expect(s.history.map((c) => [c.id, c.state])).toEqual([['b', 'proposed'], ['a', 'applied']]);
+  });
+
+  it('keeps an outside edit in the banner until it is adopted', () => {
+    const outside = change({ id: 'outside-1', author: { kind: 'outside' }, ops: [], summary: 'Edited outside the studio' });
+    let s = reduce(loaded, { type: 'event', event: { type: 'change', change: outside } });
+    expect(s.outside?.id).toBe('outside-1');
+    expect(s.history).toHaveLength(0);
+    s = reduce(s, { type: 'event', event: { type: 'change', change: { ...outside, state: 'applied' } } });
+    expect(s.outside).toBeNull();
+    expect(s.history[0]!.id).toBe('outside-1');
+  });
+
+  it('replaces evidence for one check and remembers the previous board', () => {
+    let s = reduce(loaded, { type: 'event', event: { type: 'evidence', evidence: ev({ verdict: 'fail' }) } });
+    expect(s.evidence).toHaveLength(1);
+    expect(s.evidence[0]!.verdict).toBe('fail');
+    const next = { ...board, nets: ['/GND'] };
+    s = reduce(s, { type: 'event', event: { type: 'board', board: next } });
+    expect(s.board).toBe(next);
+    expect(s.prevBoard).toBe(board);
+  });
+
+  it('records the focus time so the agent status can fade', () => {
+    const s = reduce(loaded, { type: 'event', event: { type: 'focus', note: 'Checking SDA' }, now_ms: 5000 });
+    expect(s.focus).toEqual({ note: 'Checking SDA', at_ms: 5000 });
+  });
+});
