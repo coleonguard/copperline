@@ -53,3 +53,23 @@ describe('Results strip pictures', () => {
     expect(container.querySelector('.mini.dim-all')).toBeTruthy();
   });
 });
+
+describe('Thermal and magnet drawers', () => {
+  const plane = { kind: 'magnetic' as const, unit: 'mT' as const, x0_mm: 0, y0_mm: 0, cell_mm: 1, rows: 1, cols: 2,
+    layers: [{ name: 'plane' as const, values: [1, 90] }], min: 1, max: 90,
+    levels: [{ value: 10, label: '10 mT opens' }, { value: 20, label: '20 mT closes' }, { value: 133, label: '133 mT clips' }], shapes: [], note: 'Magnet at a 3 mm door gap' };
+  const magnet = ev({ check: 'magnet', title: 'Magnet', field: plane,
+    table: { columns: ['Magnet', 'Grade', 'Closes ≤ mm'], rows: [['▸ block', 'N35', 6.4]], refs: [['U6']] },
+    charts: [{ row: 0, x_unit: 'mm', panels: [{ unit: 'mT', series: [{ name: 'field at sensor', points: [[0, 90], [6.4, 20], [10.4, 10], [25, 1]] }],
+      marks: [{ x: 6.4, y: 20, label: 'closes ≤ 6.4 mm' }] }] }] });
+
+  it('shows the magnet’s field against door gap in millimetres, and the map’s scale', () => {
+    render(<Drawer evidence={[magnet]} drawer={{ check: 'magnet' }} onDrawer={noop} onGo={noop} onAsk={noop} onExport={noop} onRefreshStock={noop} />);
+    expect(screen.getByRole('img', { name: /Against distance: field at sensor/ })).toBeTruthy();
+    expect(screen.getByText('closes ≤ 6.4 mm')).toBeTruthy();
+    expect(screen.getByText('20 mm')).toBeTruthy(); // the x axis is distance, not time
+    expect(screen.getByText('Magnet at a 3 mm door gap')).toBeTruthy();
+    expect(screen.getByText('133 mT and above')).toBeTruthy();
+    expect(screen.getByText('0.50 mT')).toBeTruthy();
+  });
+});

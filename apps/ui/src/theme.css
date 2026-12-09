@@ -211,3 +211,15 @@ button { font: inherit; color: inherit; }
 .view3d-note { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); font-size: 13px; }
 .view3d-missing { position: absolute; left: 20px; bottom: 16px; display: flex; flex-direction: column; gap: 6px; padding: 10px 14px; border: 1px solid #1E2024; border-radius: 8px; background: rgba(8, 9, 10, .82); }
 .view3d-missing .link { margin-right: 8px; color: #C9CBCF; }
+
+/* Map legend (thermal, magnetic): the shading on the board, its ends and contour levels. */
+.field-legend { margin: 4px 0 14px; max-width: 640px; }
+.field-legend .ramp { position: relative; height: 10px; border-radius: 3px; border: 1px solid var(--line, #1e2124); }
+.field-legend .lvl { position: absolute; top: -3px; bottom: -3px; width: 1px; background: #ececec; }
+.field-legend .ends { display: flex; justify-content: space-between; gap: 12px; margin-top: 6px; }
+.field-legend .lvl-labels { position: relative; height: 32px; margin-top: 4px; color: var(--mut, #8a8f96); }
+.field-legend .lvl-labels span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+.field-legend .lvl-labels span:last-child { transform: translateX(-100%); }
+.field-legend .ends span { white-space: nowrap; }
+.field-legend .field-note { margin: 2px 0 0; }
+.field-legend .lvl-labels span.low { top: 15px; }

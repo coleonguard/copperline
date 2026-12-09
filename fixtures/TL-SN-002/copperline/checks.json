@@ -1,5 +1,38 @@
 {
-  "spice": { "benches": ["sn2_switchover", "sn2_unplug", "sn2_pir_rail"] },
-  "power": { "model": "power_budget_sn2" },
-  "stock": { "build_qty": 5 }
+  "spice": {
+    "benches": [
+      "sn2_switchover",
+      "sn2_unplug",
+      "sn2_pir_rail"
+    ]
+  },
+  "power": {
+    "model": "power_budget_sn2"
+  },
+  "thermal": {
+    "ambient_c": 25,
+    "margin_k": 10
+  },
+  "magnet": {
+    "sensor": "U6",
+    "wall_mm": 1.5,
+    "door_gap_mm": 3,
+    "close_mt": 20,
+    "open_mt": 10,
+    "range_mt": 133,
+    "min_close_gap_mm": 5,
+    "magnet": {
+      "label": "block 20 × 5 × 3 mm",
+      "shape": "block",
+      "dims_mm": [
+        20,
+        5,
+        3
+      ],
+      "grade": "N35"
+    }
+  },
+  "stock": {
+    "build_qty": 5
+  }
 }

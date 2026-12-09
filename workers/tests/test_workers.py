@@ -15,10 +15,20 @@ def board_names() -> tuple:
     return set(re.findall(r'\(property "Reference" "([^"]+)"', text)), set(re.findall(r'\(net "([^"]+)"\)', text))
 
 
-def run(worker: str) -> dict:
-    out = subprocess.run([sys.executable, "-I", str(ROOT / "workers" / "talos" / worker), "--project", str(FIXTURE), "--json"],
-                         capture_output=True, text=True, check=True, timeout=120)
+def run(worker: str, project: pathlib.Path = FIXTURE) -> dict:
+    out = subprocess.run([sys.executable, "-I", str(ROOT / "workers" / "talos" / worker), "--project", str(project), "--json"],
+                         capture_output=True, text=True, check=True, timeout=300)
     return json.loads(out.stdout)
+
+
+def has_tool(path: str) -> bool:
+    import os
+    return pathlib.Path(os.path.expanduser(path)).exists()
+
+
+SIM_PY = "~/.cache/talos-tools/venv-sim/bin/python"
+KISI = "~/.cache/talos-tools/kisi-bin/kisi.mjs"
+THERMAL_SIM = "~/.cache/talos-tools/KiCad_Thermal_Sim"
 
 
 class Contract:
@@ -44,11 +54,20 @@ class Contract:
         for c in r.get("charts", []):
             self.assertLess(c["row"], len(t["rows"]))
             for panel in c["panels"]:
-                self.assertIn(panel["unit"], ("V", "A"))
+                self.assertIn(panel["unit"], ("V", "A", "mT"))
                 for s in panel["series"]:
                     self.assertLessEqual(len(s["points"]), 260)
                     xs = [p[0] for p in s["points"]]
-                    self.assertEqual(xs, sorted(xs), "time runs forward")
+                    self.assertEqual(xs, sorted(xs), "the x axis runs forward")
+        f = r.get("field")
+        if f:
+            self.assertIn(f["unit"], ("°C", "mT"))
+            for layer in f["layers"]:
+                self.assertEqual(len(layer["values"]), f["rows"] * f["cols"], layer["name"])
+                vals = [v for v in layer["values"] if v is not None]
+                self.assertTrue(vals)
+                self.assertGreaterEqual(min(vals), f["min"])
+                self.assertLessEqual(max(vals), f["max"])
 
 
 class SpiceTest(unittest.TestCase, Contract):
@@ -119,3 +138,57 @@ class StockTest(unittest.TestCase, Contract):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipUnless(has_tool(SIM_PY), "magpylib venv not installed")
+class MagnetTest(unittest.TestCase, Contract):
+    def test_matches_talos_magnet_md(self) -> None:
+        r = run("magnet.py")
+        self.check_contract(r)
+        # Talos hardware/results/magnet.md, TL-SN-002 table, aligned rows.
+        rows = {row[0].lstrip("▸ "): row for row in r["table"]["rows"]}
+        self.assertEqual(rows["block 20 × 5 × 3 mm"][2:5], [6.4, 10.4, 90.4])
+        self.assertEqual(rows["disc 6 × 3 mm"][2:5], [3.4, 5.9, 72.8])
+        self.assertEqual(rows["disc 10 × 3 mm"][2:5], [6.6, 10.2, 113.9])
+        self.assertEqual(r["verdict"], "pass")
+        self.assertEqual(r["table"]["refs"][0], ["U6"])
+        f = r["field"]
+        self.assertEqual([l["value"] for l in f["levels"]], [10, 20, 133])
+        rect = f["shapes"][0]
+        self.assertGreater(rect["x_mm"], 196 + 1.5, "the magnet sits past the right edge and the wall")
+        marks = r["charts"][0]["panels"][0]["marks"]
+        self.assertEqual([m["x"] for m in marks], [6.4, 10.4])
+
+    def test_moving_the_sensor_inward_fails(self) -> None:
+        import shutil
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            proj = pathlib.Path(d) / "p"
+            shutil.copytree(FIXTURE, proj, ignore=shutil.ignore_patterns(".copperline-cache", "out"))
+            pcb = proj / "TL-SN-002.kicad_pcb"
+            pcb.write_text(pcb.read_text().replace("(at 193.6 122.5 90)", "(at 190.6 122.5 90)", 1))
+            r = run("magnet.py", proj)
+        self.assertEqual(r["verdict"], "fail")
+        self.assertEqual(r["metrics"]["close_gap_mm"]["value"], 3.4, "3 mm further from the edge closes 3 mm sooner")
+        self.assertTrue(any(i["severity"] == "error" and i.get("ref") == "U6" for i in r["items"]))
+
+
+@unittest.skipUnless(has_tool(KISI) and has_tool(THERMAL_SIM), "kisi or KiCad Thermal Sim not installed")
+class ThermalTest(unittest.TestCase, Contract):
+    def test_kisi_parts_and_a_balanced_map(self) -> None:
+        r = run("thermal.py")
+        self.check_contract(r)
+        self.assertEqual(r["verdict"], "pass")
+        self.assertEqual(r["table"]["rows"][0][0], "U1", "the ESP32 module is the hottest part")
+        self.assertAlmostEqual(r["metrics"]["hottest_tj_c"]["value"], 46.9, delta=0.2)  # Talos pi-tl-sn-002.md
+        f = r["field"]
+        self.assertEqual([l["name"] for l in f["layers"]], ["top", "bottom"])
+        self.assertGreater(f["min"], 25, "nothing is colder than ambient")
+        self.assertTrue(any("disagree" in a for a in r["assumptions"]), "both tools' maxima are stated")
+        # The hottest map cell is over U1 (128.5, 110.7), not somewhere invented.
+        top = f["layers"][0]["values"]
+        i = max(range(len(top)), key=lambda k: top[k] or 0)
+        x = f["x0_mm"] + (i % f["cols"] + 0.5) * f["cell_mm"]
+        y = f["y0_mm"] + (i // f["cols"] + 0.5) * f["cell_mm"]
+        self.assertLess(abs(x - 128.5) + abs(y - 110.7), 12)
+        self.assertTrue(all("x_mm" in i for i in r["items"] if i["message"].startswith("Hot spot")))

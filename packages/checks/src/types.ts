@@ -7,9 +7,29 @@ export interface EvidenceItem { severity: 'error' | 'warning' | 'info'; message:
  */
 export interface Table { columns: string[]; rows: (string | number)[][]; refs?: string[][]; nets?: string[][] }
 export interface ChartPoint { x: number; y: number; label: string }
-/** One unit's traces over time (seconds) for one table row; marks are where a measurement landed. */
-export interface ChartPanel { unit: 'V' | 'A'; series: { name: string; points: [number, number][] }[]; marks: ChartPoint[] }
-export interface Chart { row: number; x_unit: 's'; panels: ChartPanel[] }
+/** One unit's traces for one table row, over time (s) or distance (mm); marks are where a measurement landed. */
+export interface ChartPanel { unit: 'V' | 'A' | 'mT'; series: { name: string; points: [number, number][] }[]; marks: ChartPoint[] }
+export interface Chart { row: number; x_unit: 's' | 'mm'; panels: ChartPanel[] }
+/**
+ * A scalar map in board millimetres (temperature on each copper layer, a magnet's field in the board plane):
+ * `values` are row-major, `rows` x `cols` cells of `cell_mm` from (x0_mm, y0_mm); null where there is no reading.
+ * `levels` are the contour lines worth drawing; `shapes` are things the map is about that are not on the board.
+ */
+export interface Field {
+  kind: 'temperature' | 'magnetic';
+  unit: '°C' | 'mT';
+  x0_mm: number;
+  y0_mm: number;
+  cell_mm: number;
+  rows: number;
+  cols: number;
+  layers: { name: 'top' | 'bottom' | 'plane'; values: (number | null)[] }[];
+  min: number;
+  max: number;
+  levels: { value: number; label: string }[];
+  shapes: { kind: 'rect'; x_mm: number; y_mm: number; w_mm: number; h_mm: number; label: string }[];
+  note: string;
+}
 export interface Evidence {
   check: string;
   inputs_hash: string;
@@ -20,6 +40,8 @@ export interface Evidence {
   table?: Table;
   /** Waveforms for table rows that were simulated (SPICE). */
   charts?: Chart[];
+  /** A map over the board (thermal, magnetic). */
+  field?: Field;
   /** The date of the outside data the check used, e.g. the JLCPCB stock snapshot. */
   as_of?: string;
   ran_ms: number;
@@ -32,7 +54,7 @@ export interface EvidenceView extends Evidence {
   regressions: string[];
 }
 /** What a check reports; the runner adds the bookkeeping fields. */
-export type CheckResult = Pick<Evidence, 'verdict' | 'metrics' | 'items' | 'assumptions' | 'table' | 'charts' | 'as_of'>;
+export type CheckResult = Pick<Evidence, 'verdict' | 'metrics' | 'items' | 'assumptions' | 'table' | 'charts' | 'field' | 'as_of'>;
 export interface CheckAdapter {
   id: string;
   title: string;

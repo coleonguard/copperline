@@ -62,7 +62,7 @@ export function BoardView({ board, layer, selection, proposals, focus, onSelect,
     host.current?.setAttribute('data-ghosts', String(proposals.length)); // for tests and assistive tooling
   }, [proposals]);
   useEffect(() => { scene.current?.setFocus(focus); }, [focus]);
-  useEffect(() => { scene.current?.setMarks(marks); host.current?.setAttribute('data-marks', String(marks.rings.length + marks.parts.length + marks.nets.length)); }, [marks]);
+  useEffect(() => { scene.current?.setMarks(marks); host.current?.setAttribute('data-marks', String(marks.rings.length + marks.parts.length + marks.nets.length)); host.current?.setAttribute('data-field', marks.field?.f.kind ?? ''); }, [marks]);
   useEffect(() => { if (goTo) scene.current?.centerOn(goTo.x_mm, goTo.y_mm); }, [goTo]);
 
   useEffect(() => {

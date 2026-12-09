@@ -45,4 +45,21 @@ describe('reduce', () => {
     const s = reduce(loaded, { type: 'event', event: { type: 'focus', note: 'Checking SDA' }, now_ms: 5000 });
     expect(s.focus).toEqual({ note: 'Checking SDA', at_ms: 5000 });
   });
+
+  it('keeps a newer result when an older state snapshot arrives late, and never revives a stale one', () => {
+    const snap = (evidence: ReturnType<typeof ev>[]) => ({ type: 'loaded' as const, state: { project: { name: 'TL-SN-002', dir: '/x' }, mode: 'watch' as const, board, history: [], outside: null, evidence, threads: [], listening: false } });
+    const old = ev({ check: 'magnet', verdict: 'unknown', stale: true, ran_ms: 0 });
+    const fresh = ev({ check: 'magnet', verdict: 'pass', stale: false, ran_ms: 2000 });
+    let s = reduce(initial, snap([old]));
+    s = reduce(s, { type: 'event', event: { type: 'evidence', evidence: fresh } });
+    s = reduce(s, snap([old])); // the first request's answer, overtaken by the event
+    expect(s.evidence[0]!.verdict).toBe('pass');
+    // Same run, but the board changed: the stale view wins a tie, so the old verdict is not shown as current.
+    s = reduce(s, { type: 'event', event: { type: 'evidence', evidence: { ...fresh, stale: true } } });
+    s = reduce(s, snap([fresh]));
+    expect(s.evidence[0]!.stale).toBe(true);
+    // A genuinely newer run replaces it.
+    s = reduce(s, snap([{ ...fresh, ran_ms: 3000 }]));
+    expect(s.evidence[0]).toMatchObject({ stale: false, ran_ms: 3000 });
+  });
 });

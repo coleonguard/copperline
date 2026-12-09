@@ -16,8 +16,10 @@ function parseResult(stdout: string): CheckResult {
   }
   const table = r.table && Array.isArray(r.table.columns) && Array.isArray(r.table.rows) ? { table: r.table } : {};
   const charts = Array.isArray(r.charts) ? { charts: r.charts } : {};
+  const f = r.field;
+  const field = f && Array.isArray(f.layers) && f.rows * f.cols > 0 && f.layers.every((l) => l.values.length === f.rows * f.cols) ? { field: f } : {};
   const asOf = typeof r.stock_checked === 'string' ? { as_of: r.stock_checked } : {};
-  return { verdict: r.verdict, metrics: r.metrics, items: r.items, assumptions: r.assumptions ?? [], ...table, ...charts, ...asOf };
+  return { verdict: r.verdict, metrics: r.metrics, items: r.items, assumptions: r.assumptions ?? [], ...table, ...charts, ...field, ...asOf };
 }
 
 /**
@@ -50,4 +52,8 @@ export const CHECKS_CONFIG = 'copperline/checks.json';
 
 export const spice = pythonAdapter('spice', 'SPICE', talos('spice.py'), [CHECKS_CONFIG], [talos('spice.py'), talos('common.py'), vendor('spice_sim.py')]);
 export const power = pythonAdapter('power', 'Power', talos('power.py'), [CHECKS_CONFIG], [talos('power.py'), talos('common.py'), vendor('power_budget.py'), vendor('power_budget_sn2.py')]);
+const BOARD = /^[^/]+\.kicad_pcb$/;
+/** Reads the board: moving a part or a track makes it stale. */
+export const thermal = pythonAdapter('thermal', 'Thermal', talos('thermal.py'), [CHECKS_CONFIG, BOARD, /^[^/]+\.kisi\.json$/], [talos('thermal.py'), talos('thermal_field.py'), talos('common.py')]);
+export const magnet = pythonAdapter('magnet', 'Magnet', talos('magnet.py'), [CHECKS_CONFIG, BOARD], [talos('magnet.py'), talos('common.py')]);
 export const stock = pythonAdapter('stock', 'Stock', talos('stock.py'), [CHECKS_CONFIG, 'intended-netlist.json', 'sourcing/jlc-parts.csv', 'sourcing/jlc-stock.json'], [talos('stock.py'), talos('common.py')]);

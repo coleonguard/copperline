@@ -37,7 +37,7 @@ def table(columns: list, rows: list) -> dict:
     return {"columns": columns, "rows": rows}
 
 
-def emit(verdict: str, metrics: dict, items: list, assumptions: list, **extra: Any) -> int:
+def emit(verdict: str, metrics: dict, items: list, assumptions: list, **extra: Any) -> int:  # extra: table, charts, field
     """extra: optional fields such as table= (see table()) or stock_checked=."""
     json.dump({"verdict": verdict, "metrics": metrics, "items": items, "assumptions": assumptions, **extra}, sys.stdout)
     sys.stdout.write("\n")
@@ -78,3 +78,54 @@ def match_nets(text: str, nets: list[str]) -> list[str]:
     """Nets a sentence names exactly (VSYS names /VSYS; VBUS does not name /USB_VBUS)."""
     words = set(re.findall(r"[A-Za-z0-9_]+", text))
     return [n for n in nets if n.rsplit("/", 1)[-1] in words and not n.startswith("unconnected")]
+
+
+# ---- board geometry (only what physics workers need) -----------------------------------------------------
+def pcb_text(project: pathlib.Path) -> str:
+    pcbs = sorted(project.glob("*.kicad_pcb"))
+    return pcbs[0].read_text(encoding="utf-8") if pcbs else ""
+
+
+def footprint_at(text: str, ref: str) -> tuple[float, float, float] | None:
+    """(x_mm, y_mm, rot_deg) of a footprint's origin, read from the board file."""
+    for block in text.split("(footprint ")[1:]:
+        if f'(property "Reference" "{ref}"' in block:
+            m = re.search(r"\(at ([-\d.]+) ([-\d.]+)(?: ([-\d.]+))?\)", block)
+            if m:
+                return float(m.group(1)), float(m.group(2)), float(m.group(3) or 0)
+    return None
+
+
+def outline_box(text: str) -> tuple[float, float, float, float] | None:
+    """(x0, y0, x1, y1) of the Edge.Cuts lines, rectangles and arcs' end points."""
+    xs: list[float] = []
+    ys: list[float] = []
+    for block in re.split(r"\n\t\(gr_", text)[1:]:
+        if '(layer "Edge.Cuts")' not in block:
+            continue
+        for x, y in re.findall(r"\((?:start|end|mid|center) ([-\d.]+) ([-\d.]+)\)", block):
+            xs.append(float(x))
+            ys.append(float(y))
+    return (min(xs), min(ys), max(xs), max(ys)) if xs else None
+
+
+def tool_python(env: str, default: str, probe: str) -> str | None:
+    """An interpreter that can import `probe` (a sim library the system Python lacks): $env, else default."""
+    import os
+    import subprocess
+    exe = os.path.expanduser(os.environ.get(env, default))
+    if not os.path.exists(exe):
+        return None
+    ok = subprocess.run([exe, "-c", f"import {probe}"], capture_output=True).returncode == 0
+    return exe if ok else None
+
+
+def field(kind: str, unit: str, x0: float, y0: float, cell: float, rows: int, cols: int, layers: dict,
+          levels: list[tuple[float, str]], note: str, shapes: list | None = None) -> dict:
+    """A scalar map over the board for the board overlay. layers: {name: rows x cols list, None outside}."""
+    flat = {k: [None if v is None else round(v, 2) for r in g for v in r] for k, g in layers.items()}
+    vals = [v for g in flat.values() for v in g if v is not None]
+    return {"kind": kind, "unit": unit, "x0_mm": round(x0, 3), "y0_mm": round(y0, 3), "cell_mm": cell, "rows": rows,
+            "cols": cols, "layers": [{"name": k, "values": v} for k, v in flat.items()],
+            "min": min(vals) if vals else 0, "max": max(vals) if vals else 0,
+            "levels": [{"value": v, "label": l} for v, l in levels], "shapes": shapes or [], "note": note}

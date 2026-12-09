@@ -75,3 +75,57 @@ describe('clipToRect', () => {
     expect(clipToRect([[-1, 1], [5, 1], [5, 3], [-1, 3]], [0, 0, 4, 4])).toEqual([[0, 1], [4, 1], [4, 3], [0, 3]]);
   });
 });
+
+describe('fields', () => {
+  const field = (values: (number | null)[], rows: number, cols: number) => ({
+    kind: 'temperature' as const, unit: '°C' as const, x0_mm: 10, y0_mm: 20, cell_mm: 1, rows, cols,
+    layers: [{ name: 'top' as const, values }, { name: 'bottom' as const, values: values.map((v) => (v === null ? null : v - 1)) }],
+    min: 25, max: 40, levels: [{ value: 30, label: '30 °C' }], shapes: [], note: 'n',
+  });
+
+  it('formats units that already carry a prefix without another one', () => {
+    expect(fmtSi(0.5, 'mT')).toBe('0.50 mT');
+    expect(fmtSi(46.9, '°C')).toBe('46.9 °C');
+  });
+
+  it('traces a contour between cell centres where the level is crossed', async () => {
+    const { contour } = await import('../src/viz/contour');
+    // A 2 x 2 block: the left column at 25, the right at 35; 30 is crossed halfway between the centres.
+    const segs = contour(field([25, 35, 25, 35], 2, 2), 'top', 30);
+    expect(segs).toHaveLength(1);
+    const [x1, y1, x2, y2] = segs[0]!;
+    expect(x1).toBeCloseTo(11); // x0 10 + half a cell to the first centre + half the gap
+    expect(x2).toBeCloseTo(11);
+    expect([y1, y2].sort()).toEqual([20.5, 21.5]);
+  });
+
+  it('draws no contour through cells with no reading', async () => {
+    const { contour } = await import('../src/viz/contour');
+    expect(contour(field([25, null, 25, 35], 2, 2), 'top', 30)).toEqual([]);
+  });
+
+  it('shows the open check’s map with its selected part, on the side being viewed, and nothing when stale', async () => {
+    const f = field([25, 35, 25, 35], 2, 2);
+    const v = ev({ check: 'thermal', field: f, table: { columns: ['Part'], rows: [['U1'], ['U5']], refs: [['U1'], ['U5']] } });
+    const m = marksFor([v], { check: 'thermal' }, board);
+    expect(m.field?.f).toBe(f);
+    expect(m.parts.map((p) => p.ref)).toEqual(['U1']);
+    expect(marksFor([v], { check: 'thermal', item: 1 }, board).parts.map((p) => p.ref)).toEqual(['U5']);
+    expect(marksFor([{ ...v, stale: true }], { check: 'thermal' }, board).field).toBeUndefined();
+    const { fieldLayer } = await import('../src/viz/marks');
+    expect(fieldLayer(f, 'B.Cu')).toBe('bottom');
+    expect(fieldLayer(f, 'all')).toBe('top');
+    expect(fieldLayer({ ...f, layers: [{ name: 'plane', values: [] }] }, 'B.Cu')).toBe('plane');
+  });
+});
+
+describe('strip headlines for the physics checks', () => {
+  it('leads with the hottest part and the door gap that still closes', async () => {
+    const { headline } = await import('../src/describe');
+    const m = (value: number, unit: string, better: 'higher' | 'lower', limit?: number) => ({ value, unit, better, limit });
+    expect(headline(ev({ check: 'thermal', metrics: { board_max_c: m(43.1, '°C', 'lower'), hottest_tj_c: m(46.9, '°C', 'lower', 115) } })))
+      .toEqual({ value: '46.9', unit: '°C hottest part' });
+    expect(headline(ev({ check: 'magnet', metrics: { touching_mt: m(90.4, 'mT', 'lower'), close_gap_mm: m(6.4, 'mm', 'higher', 5) } })))
+      .toEqual({ value: '6.4', unit: 'mm door gap closes' });
+  });
+});

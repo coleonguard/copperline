@@ -1,5 +1,5 @@
 import type { Drawer } from '../store';
-import type { Board, EvidenceView } from '../types';
+import type { Board, EvidenceView, Field } from '../types';
 import { fmtSi } from './format';
 
 /** What the open results drawer draws on the board. */
@@ -8,6 +8,15 @@ export interface Marks {
   /** heat: shaded by weight (0..1); bad: outlined red; plain: outlined white. */
   parts: { ref: string; tone: 'heat' | 'bad' | 'plain'; weight: number; on: boolean; label?: string }[];
   nets: { name: string; on: boolean }[];
+  /** A map under the marks (temperature, magnetic field). */
+  field?: { f: Field };
+}
+
+/** The map layer that matches the copper being viewed: bottom copper shows the bottom map. */
+export function fieldLayer(f: Field, viewing: string): Field['layers'][number]['name'] {
+  const names = f.layers.map((l) => l.name);
+  if (names.includes('plane')) return 'plane';
+  return viewing === 'B.Cu' && names.includes('bottom') ? 'bottom' : 'top';
 }
 
 export const NO_MARKS: Marks = { rings: [], parts: [], nets: [] };
@@ -52,9 +61,10 @@ export function marksFor(evidence: EvidenceView[], drawer: Drawer, board: Board 
     return { rings: [], nets: [], parts };
   }
 
-  // A table check about circuits (SPICE): only the chosen row, or the first one with a waveform.
+  // A table check (SPICE cases, thermal parts, magnets): only the chosen row, or the first one with a waveform.
   const row = item ?? v.charts?.[0]?.row ?? 0;
   return {
+    ...(v.field ? { field: { f: v.field } } : {}),
     rings: [],
     parts: (t.refs?.[row] ?? []).filter((r) => refs.has(r)).map((ref) => ({ ref, tone: 'plain' as const, weight: 1, on: true })),
     nets: (t.nets?.[row] ?? []).filter((n) => nets.has(n)).map((name) => ({ name, on: true })),

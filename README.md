@@ -58,6 +58,21 @@ so history is ordinary git.
 
   Clicking a row moves the mark. Stale or unknown results draw nothing on the board. Parts and nets
   are matched to results by name (reference, part number, net), never guessed from position.
+- **Thermal** and **Magnet** checks, drawn as maps on the board:
+  - Thermal: kisi (v0.3.3, pinned) reads each part's heat from the board's power tree (`<board>.kisi.json`)
+    and gives junction temperatures. KiCad Thermal Sim's solver, driven by `workers/talos/thermal_field.py`
+    under KiCad's Python, spreads the same heat over each part's pads and solves the steady-state copper
+    temperature. The map shows that, with isotherms, top or bottom copper following the layer you view. Both
+    tools' maxima are reported; on TL-SN-002 they differ by about 10 K (53 °C against 43 °C), and the
+    drawer says so.
+  - Magnet: magpylib (from the Talos model) places the door magnet past the board edge nearest the Hall
+    sensor, at the configured door gap, and maps the field in the board plane with the open, close and clip
+    contours. A chart shows the field at the sensor against door gap. The sensor's position is read from
+    the board, so moving it re-runs the check (moving U6 3 mm inward fails it: closes only within 3.4 mm).
+  - Both read the board, so they go stale and re-run when a part or track moves. Config lives in
+    `copperline/checks.json` (`thermal`, `magnet`). Tools: `KISI_MJS`, `COPPERLINE_KICAD_PYTHON`,
+    `COPPERLINE_THERMAL_SIM`, `COPPERLINE_KPY_SITE`, `COPPERLINE_SIM_PYTHON` (defaults under
+    `~/.cache/talos-tools`). A missing tool gives **unknown**, never pass.
 - **3D** on the view switch. `kicad-cli pcb export glb` builds the board with every part's model from
   KiCad's bundled 3D library (about 5 s, cached by a hash of the board). Click a part to select it.
   Parts whose footprint names no model, or a model KiCad doesn't ship, show as grey boxes the size of
@@ -120,6 +135,9 @@ results drawer and the JLCPCB export, and saves the screenshots in `docs/design/
 - No autorouter, placement search or ratsnest yet.
 - The 3D view uses only KiCad's own library. Models from EasyEDA/LCSC for the six parts without one
   are not fetched; that would be a download.
+- Thermal and magnet results are models: steady state in still air with package-default θ values, and a
+  free-space field with no steel door or enclosure. The bench decides. The thermal map is computed at
+  0.3 mm and drawn at 0.6 mm.
 - Board marks come from name matching. A result whose text names no part or net marks nothing.
 - macOS is the only platform tried so far.
 

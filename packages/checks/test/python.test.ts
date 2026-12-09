@@ -43,4 +43,19 @@ describe('python workers', () => {
     writeFileSync(join(dir, 'sourcing/jlc-parts.csv'), 'changed');
     expect(await hashInputs(dir, await stock.inputs(dir))).not.toBe(before);
   });
+
+  it('runs the magnet check with its map, and both physics checks go stale when the board changes', async () => {
+    const dir = tempCopy();
+    const [magnet] = await runChecks(dir, ALL_CHECKS, new EvidenceStore(dir), ['magnet']);
+    expect(magnet!.verdict).toBe('pass');
+    expect(magnet!.field?.unit).toBe('mT');
+    expect(magnet!.field?.layers[0]!.values.length).toBe(magnet!.field!.rows * magnet!.field!.cols);
+    expect(magnet!.charts?.[0]?.x_unit).toBe('mm');
+    for (const id of ['thermal', 'magnet']) {
+      const c = ALL_CHECKS.find((x) => x.id === id)!;
+      const before = await hashInputs(dir, await c.inputs(dir));
+      writeFileSync(join(dir, 'TL-SN-002.kicad_pcb'), `(kicad_pcb ${id})`);
+      expect(await hashInputs(dir, await c.inputs(dir)), id).not.toBe(before);
+    }
+  }, 120_000);
 });

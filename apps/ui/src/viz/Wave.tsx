@@ -8,7 +8,7 @@ const PAD = { l: 64, r: 16, t: 30, b: 8 };
 const PANEL_H = 118;
 const AXIS_H = 22;
 
-/** A simulated case over time: one panel per unit (volts, amps), sharing the time axis. Marks are where a measurement landed. */
+/** A simulated case: one panel per unit (volts, amps, millitesla), sharing the x axis (time, or distance in mm). Marks are where a measurement landed. */
 export function Wave({ chart, title }: { chart: Chart; title?: string }) {
   const [ref, width] = useWidth<HTMLDivElement>();
   const [hover, setHover] = useState<number | null>(null);
@@ -24,7 +24,7 @@ export function Wave({ chart, title }: { chart: Chart; title?: string }) {
   return (
     <div className="wave" ref={ref}>
       {title ? <div className="wave-title">{title}</div> : null}
-      <svg width={w} height={h} role="img" aria-label={`Waveform: ${chart.panels.flatMap((p) => p.series.map((s) => s.name)).join(', ')}`}
+      <svg width={w} height={h} role="img" aria-label={`${chart.x_unit === "mm" ? "Against distance" : "Waveform"}: ${chart.panels.flatMap((p) => p.series.map((s) => s.name)).join(', ')}`}
         onMouseMove={(e) => { const r = e.currentTarget.getBoundingClientRect(); const x = e.clientX - r.left; setHover(x >= PAD.l && x <= w - PAD.r ? x : null); }}
         onMouseLeave={() => setHover(null)}>
         {chart.panels.map((p, k) => {
@@ -72,7 +72,7 @@ export function Wave({ chart, title }: { chart: Chart; title?: string }) {
             </g>
           );
         })}
-        {tx.map((t) => <text key={t} x={sx(t)} y={h - 4} className="tick" textAnchor="middle">{fmtTime(t, span)}</text>)}
+        {tx.map((t) => <text key={t} x={sx(t)} y={h - 4} className="tick" textAnchor="middle">{chart.x_unit === 'mm' ? `${Number(t.toPrecision(3))} mm` : fmtTime(t, span)}</text>)}
         {hover !== null ? <line x1={hover} x2={hover} y1={PAD.t} y2={h - AXIS_H} className="cursor" /> : null}
       </svg>
     </div>

@@ -1,6 +1,6 @@
 export type { Board, Footprint, Layer, Pad, Pt, Track, Via, Zone } from '@copperline/kicad-format';
 export type { Action as ThreadAction, Anchor, Author, Change, EngineEvent, Message, Mode, Op, Thread } from '@copperline/engine';
-export type { Chart, ChartPanel, EvidenceItem, EvidenceView, Metric, Table, Verdict } from '@copperline/checks';
+export type { Chart, ChartPanel, EvidenceItem, Field, EvidenceView, Metric, Table, Verdict } from '@copperline/checks';
 import type { Board } from '@copperline/kicad-format';
 import type { Change, EngineEvent, Mode, Thread } from '@copperline/engine';
 import type { EvidenceView } from '@copperline/checks';

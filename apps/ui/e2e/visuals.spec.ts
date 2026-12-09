@@ -43,6 +43,23 @@ test('results as pictures, on the board, and the board in 3D', async ({ page }) 
   await expect(page.locator('.drawer .stockbar .segs')).toBeVisible();
   await page.locator('.drawer tr', { hasText: 'C1525' }).click();
   await shot(page, '06-stock-line-on-board');
+
+  // Thermal: kisi's part temperatures, Thermal Sim's map of the copper, isotherms on the board.
+  await expect(page.getByRole('tab', { name: /Thermal \d/ })).toBeVisible({ timeout: 90_000 });
+  await page.getByRole('tab', { name: /Thermal/ }).click();
+  await expect(page.locator('.board-canvas')).toHaveAttribute('data-field', 'temperature');
+  await expect(page.locator('.field-legend')).toBeVisible();
+  await shot(page, '11-thermal-map');
+  await page.getByRole('navigation', { name: 'Layers' }).getByRole('button', { name: 'Bottom' }).click();
+  await shot(page, '12-thermal-bottom-copper');
+  await page.getByRole('navigation', { name: 'Layers' }).getByRole('button', { name: 'All' }).click();
+
+  // Magnet: the field in the board plane from the door magnet past U6's edge, the close and open contours.
+  await expect(page.getByRole('tab', { name: /Magnet \d/ })).toBeVisible({ timeout: 120_000 });
+  await page.getByRole('tab', { name: /Magnet/ }).click();
+  await expect(page.locator('.board-canvas')).toHaveAttribute('data-field', 'magnetic');
+  await expect(page.getByRole('img', { name: /Against distance/ })).toBeVisible();
+  await shot(page, '13-magnet-field');
   await page.keyboard.press('Escape');
   await expect.poll(() => marks(page)).toBe(0);
 
@@ -68,4 +85,10 @@ test('results as pictures, on the board, and the board in 3D', async ({ page }) 
   await page.locator('.findings-list .finding').nth(2).click();
   await expect.poll(() => marks(page)).toBeGreaterThan(5);
   await shot(page, '10-drc-rings');
+
+  // The same move takes U6 3 mm further from the magnet: the magnet check re-runs on the new board and fails.
+  await page.getByRole('tab', { name: /Magnet/ }).click();
+  await expect(page.locator('.drawer-body')).toContainText('Closes only within 3.4 mm', { timeout: 60_000 });
+  await expect(page.locator('.board-canvas')).toHaveAttribute('data-field', 'magnetic');
+  await shot(page, '14-magnet-after-moving-u6');
 });

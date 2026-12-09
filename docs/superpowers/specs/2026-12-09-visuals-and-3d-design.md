@@ -45,3 +45,19 @@ listed as **No 3D model** and drawn as a grey box from the courtyard, never hidd
 
 **Not now:** fetching models from EasyEDA/LCSC for parts KiCad's library lacks (needs downloads the
 owner should approve); thermal or current-density maps (no data for them yet).
+
+## Addendum: thermal and magnet maps (same day)
+
+The owner asked where the thermal and magnetic overlays were; the first round had deferred them. Built:
+
+- **Thermal:** kisi gives heat per part and junction temperatures, but does not export its temperature grid.
+  The map comes from KiCad Thermal Sim's solver instead (MIT, already installed), driven with kisi's heat per
+  part and kisi's cooling coefficient, solved directly for steady state. Two models of one board: both maxima
+  are shown with their disagreement, never averaged or hidden.
+- **Magnet:** the Talos magpylib model, with the sensor position and board edge read from the board, so the
+  check follows placement. Numbers match Talos `magnet.md` exactly.
+- **One `Field` type** (scalar grid in board mm, contour levels, outside shapes) drawn by the existing marks
+  layer as a monochrome texture with hairline contours. No new colours: white on the dark board, as before.
+- Both checks read the board, so (unlike SPICE and power) they go stale on every move.
+- Found while testing: the UI could show a check as unknown after it had passed, when a late state snapshot
+  overwrote a newer live result. Snapshots now merge per check (newer run wins; a tie keeps the stale view).

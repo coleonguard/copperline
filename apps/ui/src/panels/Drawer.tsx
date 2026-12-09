@@ -5,6 +5,7 @@ import type { Drawer as DrawerState } from '../store';
 import type { Chart, EvidenceItem, EvidenceView, FabExport } from '../types';
 import { PowerBars, StockBar } from '../viz/Bars';
 import { Spark } from '../viz/Spark';
+import { FieldLegend } from '../viz/FieldLegend';
 import { Wave } from '../viz/Wave';
 
 const ease = [0.2, 0.8, 0.2, 1] as const;
@@ -62,6 +63,8 @@ export function Drawer({ evidence, drawer, onDrawer, onGo, onAsk, onExport, onRe
         ) : null}
         {v.stale ? <p className="mut small">Re-running: these results are from before the last change.</p> : null}
         {v.check === 'stock' ? <StockBar v={v} /> : null}
+        {v.field ? <FieldLegend f={v.field} /> : null}
+        {v.charts?.length && v.table && !v.table.columns.includes('Result') ? <Wave chart={v.charts[0]!} /> : null}
         {v.table && v.table.columns.includes('Sleep µA') ? (
           <PowerBars v={v} selected={drawer.item} onSelect={(i) => onDrawer({ check: v.check, item: i })} />
         ) : v.table && v.table.columns.includes('Result') ? (

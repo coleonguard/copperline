@@ -4,9 +4,13 @@ const PREFIX: [number, string][] = [[1, ''], [1e-3, 'm'], [1e-6, 'µ'], [1e-9, '
 
 const sig3 = (x: number): string => (x >= 100 ? x.toFixed(0) : x >= 10 ? x.toFixed(1) : x.toFixed(2));
 
+/** Units that already carry their scale: no further prefix (0.5 mT, never 500 mmT). */
+const FIXED = new Set(['mT', '°C', 'mm', 'K']);
+
 export function fmtSi(value: number, unit: string): string {
   if (value === 0) return `0 ${unit}`;
   const a = Math.abs(value);
+  if (FIXED.has(unit)) return `${value < 0 ? MINUS : ''}${sig3(a)} ${unit}`;
   const [k, p] = PREFIX.find(([k]) => a >= k * 0.9995) ?? PREFIX[PREFIX.length - 1]!;
   return `${value < 0 ? MINUS : ''}${sig3(a / k)} ${p}${unit}`;
 }

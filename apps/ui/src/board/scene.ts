@@ -1,9 +1,10 @@
 /** WebGL board scene (PixiJS 8). Board millimetres are world units; the view zooms and pans the world. */
-import { Application, Container, Graphics, Text } from 'pixi.js';
-import type { Board, Change, Footprint, Pt, Selection, Track } from '../types';
+import { Application, Container, Graphics, Sprite, Text, Texture } from 'pixi.js';
+import type { Board, Change, Field, Footprint, Pt, Selection, Track } from '../types';
 import { diffBoards, GLIDE, SETTLE } from './animate';
 import { layerOrder, layerStyle, layerTint } from './layers';
-import { type Marks, NO_MARKS } from '../viz/marks';
+import { contour, fieldShade } from '../viz/contour';
+import { fieldLayer, type Marks, NO_MARKS } from '../viz/marks';
 
 const deg = Math.PI / 180;
 const C = { warn: 0xd9b76e, board: 0x0c0d0f, edge: 0x2a2d31, body: 0x111316, bodyLine: 0x3a3e44, label: 0x9a9ea5, white: 0xececec, bad: 0xe5675f, via: 0x7d828a };
@@ -73,6 +74,10 @@ export class BoardScene {
   private markG = new Graphics();
   private markLabels = new Container();
   private marks: Marks = NO_MARKS;
+  /** The map under the marks: a texture of the field, and its contour lines cached per field and layer. */
+  private fieldC = new Container();
+  private fieldKey = '';
+  private fieldSegs: { level: Field['levels'][number]; segs: [number, number, number, number][] }[] = [];
   private focusMark = new Container();
   private focusRing = new Graphics();
   private focusText = new Text({ text: '', style: { fontFamily: 'JetBrains Mono', fontSize: 12, fill: C.white } });
@@ -174,6 +179,7 @@ export class BoardScene {
 
   setLayer(layer: string): void {
     this.layer = layer;
+    this.updateField();
     this.applyLayers();
     this.drawHighlight();
   }
@@ -190,6 +196,7 @@ export class BoardScene {
 
   setMarks(marks: Marks): void {
     this.marks = marks;
+    this.updateField();
     this.applyLayers();
     this.drawMarks();
   }
@@ -211,7 +218,7 @@ export class BoardScene {
   // ---- building ------------------------------------------------------------------------------------
 
   private build(board: Board): void {
-    const keep = new Set<Container>([this.highlight, this.ghosts, this.ghostLabels, this.markG, this.markLabels]);
+    const keep = new Set<Container>([this.fieldC, this.highlight, this.ghosts, this.ghostLabels, this.markG, this.markLabels]);
     this.world.removeChildren().forEach((c) => { if (!keep.has(c)) c.destroy({ children: true }); });
     this.copper.clear();
     this.fps.clear();
@@ -242,7 +249,7 @@ export class BoardScene {
     for (const v of board.vias) vias.circle(v.x_mm, v.y_mm, v.size_mm / 2).fill({ color: C.via }).circle(v.x_mm, v.y_mm, v.drill_mm / 2).fill({ color: C.board });
     this.viaLayer = new Container();
     this.viaLayer.addChild(vias);
-    this.world.addChild(this.viaLayer);
+    this.world.addChild(this.viaLayer, this.fieldC);
     this.parts = new Container();
     for (const f of board.footprints) this.parts.addChild(this.buildFootprint(f));
     this.world.addChild(this.parts, this.markG, this.markLabels, this.highlight, this.ghosts, this.ghostLabels);
@@ -292,10 +299,42 @@ export class BoardScene {
 
   private applyLayers(): void {
     // While results are drawn on the board, the copper steps back so they read.
-    const k = this.marks.parts.length || this.marks.nets.length ? 0.4 : 1;
+    const k = this.marks.field ? 0.3 : this.marks.parts.length || this.marks.nets.length ? 0.4 : 1;
     for (const [name, c] of this.copper) c.alpha = layerStyle(name, this.layer).alpha * k;
     for (const v of this.fps.values()) for (const [name, g] of v.pads) g.alpha = layerStyle(name, this.layer).alpha;
     this.viaLayer.alpha = (this.layer === 'all' ? 1 : 0.6) * k;
+  }
+
+  private updateField(): void {
+    const mf = this.marks.field;
+    const name = mf ? fieldLayer(mf.f, this.layer) : 'top';
+    const key = mf ? `${mf.f.kind}:${mf.f.x0_mm}:${mf.f.y0_mm}:${mf.f.rows}x${mf.f.cols}:${mf.f.max}:${name}` : '';
+    if (key === this.fieldKey) return;
+    this.fieldKey = key;
+    this.fieldC.removeChildren().forEach((c) => c.destroy({ texture: true, textureSource: true } as never));
+    this.fieldSegs = [];
+    if (!mf || typeof document === 'undefined') return;
+    const f = mf.f;
+    const vals = f.layers.find((l) => l.name === name)?.values ?? [];
+    const canvas = document.createElement('canvas');
+    canvas.width = f.cols;
+    canvas.height = f.rows;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const img = ctx.createImageData(f.cols, f.rows);
+    vals.forEach((v, i) => {
+      if (v === null) return;
+      const t = fieldShade(f, v);
+      img.data.set([236, 236, 236, Math.round(255 * (0.04 + 0.7 * t ** 1.4))], i * 4);
+    });
+    ctx.putImageData(img, 0, 0);
+    const tex = Texture.from(canvas);
+    tex.source.scaleMode = 'linear';
+    const sprite = new Sprite(tex);
+    sprite.position.set(f.x0_mm, f.y0_mm);
+    sprite.scale.set(f.cell_mm);
+    this.fieldC.addChild(sprite);
+    this.fieldSegs = f.levels.map((level) => ({ level, segs: contour(f, name, level.value) })).filter((c) => c.segs.length);
   }
 
   private drawMarks(): void {
@@ -317,6 +356,33 @@ export class BoardScene {
       const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
       return [x0, y0, x1, y0, x1, y1, x0, y1];
     };
+    const placed: Pt[] = [];
+    const free = (at: Pt, w: number): boolean => !placed.some(([x, y]) => Math.abs(x - at[0]) < w * px && Math.abs(y - at[1]) < 16 * px);
+    const label = (text: string, at: Pt, size: number, alpha: number, anchor: [number, number] = [0, 1]): void => {
+      const t = new Text({ text, style: { fontFamily: 'JetBrains Mono', fontSize: 48, fill: C.white } });
+      t.anchor.set(...anchor);
+      t.scale.set((size * px) / 48);
+      t.position.set(at[0], at[1]);
+      t.alpha = alpha;
+      this.markLabels.addChild(t);
+    };
+    // Map contours: one hairline per level, labelled once where the line is furthest right (inside the view).
+    this.fieldSegs.forEach(({ level, segs }, i) => {
+      const strong = i === this.fieldSegs.length - 1 || /closes|opens/.test(level.label);
+      for (const [x1, y1, x2, y2] of segs) g.moveTo(x1, y1).lineTo(x2, y2);
+      g.stroke({ width: (strong ? 1.5 : 1) * px, color: C.white, alpha: strong ? 0.95 : 0.55 });
+      // Labelled once, centred above the line's highest point (lines are closed loops or run to the board edge).
+      const tip = segs.reduce((a, c) => (Math.min(c[1], c[3]) < Math.min(a[1], a[3]) ? c : a));
+      const at: Pt = tip[1] <= tip[3] ? [tip[0], tip[1]] : [tip[2], tip[3]];
+      const spot: Pt = [at[0], at[1] - 3 * px];
+      if (free(spot, 110)) { placed.push(spot); label(level.label, spot, 10.5, strong ? 1 : 0.75, [0.5, 1]); }
+    });
+    for (const sh of this.marks.field?.f.shapes ?? []) {
+      g.rect(sh.x_mm, sh.y_mm, sh.w_mm, sh.h_mm).fill({ color: C.white, alpha: 0.12 }).stroke({ width: 1.5 * px, color: C.white, alpha: 0.95 });
+      const spot: Pt = [sh.x_mm + sh.w_mm / 2, sh.y_mm + sh.h_mm + 6 * px];
+      placed.push(spot);
+      label(sh.label, spot, 10.5, 0.9, [0.5, 0]);
+    }
     for (const n of this.marks.nets) {
       for (const t of b.tracks) if (t.net === n.name) g.moveTo(t.x1_mm, t.y1_mm).lineTo(t.x2_mm, t.y2_mm).stroke({ width: t.width_mm + 0.06, color: C.white, cap: 'round', alpha: 0.95 });
       for (const f of b.footprints) for (const p of f.pads) if (p.net === n.name) g.poly(rectPoly(p.x_mm, p.y_mm, p.w_mm, p.h_mm, p.rot_deg)).fill({ color: C.white, alpha: 0.9 });
@@ -334,7 +400,6 @@ export class BoardScene {
       if (p.label && (p.on || p.weight >= 0.5)) labels.push({ p, poly });
     }
     // Labels: selected first, then the biggest; one per spot, so none sits on another.
-    const placed: Pt[] = [];
     for (const { p, poly } of labels.sort((a, c) => Number(c.p.on) - Number(a.p.on) || c.p.weight - a.p.weight)) {
       const xs = poly.filter((_, i) => i % 2 === 0);
       const ys = poly.filter((_, i) => i % 2 === 1);

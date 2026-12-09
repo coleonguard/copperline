@@ -56,7 +56,16 @@ function upsert(history: Change[], c: Change): Change[] {
 export function reduce(s: State, a: Action): State {
   switch (a.type) {
     case 'loaded': {
-      const { project, mode, board, history, outside, evidence, threads, listening } = a.state;
+      const { project, mode, board, history, outside, evidence: snap, threads, listening } = a.state;
+      // Snapshots can arrive after live events that are newer (two loads in flight, or an event between the
+      // snapshot being built and delivered). Per check, keep the later run; on a tie keep the stale view, so an
+      // old verdict is never shown as current again.
+      const evidence = snap.map((v) => {
+        const cur = s.evidence.find((x) => x.check === v.check);
+        if (!cur) return v;
+        if (cur.ran_ms !== v.ran_ms) return cur.ran_ms > v.ran_ms ? cur : v;
+        return cur.stale ? cur : v;
+      });
       return { ...s, loaded: true, project, mode, board, prevBoard: s.board, history, outside, evidence, threads: threads ?? [], listening: !!listening };
     }
     case 'drawer': return { ...s, drawer: a.drawer };
