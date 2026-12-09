@@ -6,7 +6,7 @@ interface Props { change: Change; board: Board | null; evidence: EvidenceView[];
 
 export function DiffOverlay({ change, board, evidence, onClose, onAccept, onReject }: Props) {
   return (
-    <motion.div className="diff" role="dialog" aria-label="Change diff" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35, ease: [0.2, 0.8, 0.2, 1] }}>
+    <motion.div className="diff" aria-label="Change diff" initial={{ opacity: 0, x: 8 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.35, ease: [0.2, 0.8, 0.2, 1] }}>
       <div className="row"><span className="cap">Diff</span><button className="tb" onClick={onClose} aria-label="Close diff">Close</button></div>
       <h3>{change.summary}</h3>
       <div className="dim">{authorLine(change.author)} · on {change.base_commit.slice(0, 7)}</div>

@@ -1,0 +1,1 @@
+TL-SN-002.svg: kicad-cli 10 `sch export svg --exclude-drawing-sheet --no-background-color` of fixtures/TL-SN-002 (input for schematic.test.ts).

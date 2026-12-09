@@ -1,0 +1,387 @@
+/** WebGL board scene (PixiJS 8). Board millimetres are world units; the view zooms and pans the world. */
+import { Application, Container, Graphics, Text } from 'pixi.js';
+import type { Board, Change, Footprint, Pt, Selection, Track } from '../types';
+import { diffBoards, GLIDE, SETTLE } from './animate';
+import { layerOrder, layerStyle, layerTint } from './layers';
+
+const deg = Math.PI / 180;
+const C = { board: 0x0c0d0f, edge: 0x2a2d31, body: 0x111316, bodyLine: 0x3a3e44, label: 0x9a9ea5, white: 0xececec, bad: 0xe5675f, via: 0x7d828a };
+
+/** Board point -> footprint-local point (inverse of KiCad's counter-clockwise rotation, y down). */
+function toLocal(f: Footprint, [x, y]: Pt): Pt {
+  const dx = x - f.x_mm;
+  const dy = y - f.y_mm;
+  const c = Math.cos(-f.rot_deg * deg);
+  const s = Math.sin(-f.rot_deg * deg);
+  return [dx * c + dy * s, -dx * s + dy * c];
+}
+function rectPoly(cx: number, cy: number, w: number, h: number, rot_deg: number): number[] {
+  const c = Math.cos(rot_deg * deg);
+  const s = Math.sin(rot_deg * deg);
+  return ([[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]] as Pt[]).flatMap(([x, y]) => [cx + x * c + y * s, cy - x * s + y * c]);
+}
+function lighten(c: number, k: number): number {
+  const ch = (sh: number) => Math.round(((c >> sh) & 255) + (255 - ((c >> sh) & 255)) * k);
+  return (ch(16) << 16) | (ch(8) << 8) | ch(0);
+}
+function dashed(g: Graphics, a: Pt, b: Pt, dash: number, gap: number): void {
+  const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  if (!len) return;
+  const ux = (b[0] - a[0]) / len;
+  const uy = (b[1] - a[1]) / len;
+  for (let d = 0; d < len; d += dash + gap) {
+    const e = Math.min(len, d + dash);
+    g.moveTo(a[0] + ux * d, a[1] + uy * d).lineTo(a[0] + ux * e, a[1] + uy * e);
+  }
+}
+
+interface FpView { root: Container; pads: Map<string, Graphics>; fp: Footprint }
+interface Tween { t0: number; dur: number; ease: (t: number) => number; step: (p: number) => void; done?: () => void }
+export interface FocusMark { note: string; ref?: string; x_mm?: number; y_mm?: number; at_ms: number }
+
+export class BoardScene {
+  private app = new Application();
+  private world = new Container();
+  private copper = new Map<string, Container>();
+  private viaLayer = new Container();
+  private parts = new Container();
+  private fps = new Map<string, FpView>();
+  private highlight = new Graphics();
+  private ghosts = new Graphics();
+  private ghostLabels = new Container();
+  private focusMark = new Container();
+  private focusRing = new Graphics();
+  private focusText = new Text({ text: '', style: { fontFamily: 'JetBrains Mono', fontSize: 12, fill: C.white } });
+  private focusBg = new Graphics();
+  private tweens: Tween[] = [];
+  private board: Board | null = null;
+  private layer = 'all';
+  private selection: Selection = null;
+  private proposals: Change[] = [];
+  private focus: FocusMark | null = null;
+  private focusAt: Pt | null = null;
+  private fitted = false;
+  private userMoved = false;
+  private ready = false;
+  private destroyed = false;
+  readonly reducedMotion = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  onViewChange: () => void = () => undefined;
+
+  async init(host: HTMLElement): Promise<void> {
+    await this.app.init({ resizeTo: host, antialias: true, backgroundAlpha: 0, resolution: Math.min(window.devicePixelRatio || 1, 2), autoDensity: true });
+    if (this.destroyed) { this.app.destroy(true); return; }
+    host.appendChild(this.app.canvas);
+    this.app.stage.addChild(this.world, this.focusMark);
+    this.focusMark.addChild(this.focusRing, this.focusBg, this.focusText);
+    this.focusText.position.set(18, -9);
+    this.app.ticker.add(() => this.tick());
+    this.app.renderer.on('resize', () => { if (!this.userMoved) this.fit(); else this.viewChanged(); });
+    this.ready = true;
+    if (this.board) this.build(this.board);
+  }
+
+  destroy(): void {
+    this.destroyed = true;
+    if (this.ready) this.app.destroy(true, { children: true });
+  }
+
+  get scale(): number { return this.world.scale.x; }
+
+  /** Screen (CSS px within the canvas) -> board mm. */
+  toBoard(sx: number, sy: number): Pt {
+    return [(sx - this.world.x) / this.world.scale.x, (sy - this.world.y) / this.world.scale.y];
+  }
+  toScreen([x, y]: Pt): Pt { return [this.world.x + x * this.world.scale.x, this.world.y + y * this.world.scale.y]; }
+
+  resize(): void {
+    if (this.ready) this.app.resize();
+  }
+
+  fit(): void {
+    if (!this.board || !this.ready) return;
+    this.userMoved = false;
+    const pts = this.board.outline.flatMap((s) => [s.a, s.b]);
+    const all = pts.length ? pts : this.board.footprints.map((f) => [f.x_mm, f.y_mm] as Pt);
+    if (!all.length) return;
+    const xs = all.map((p) => p[0]);
+    const ys = all.map((p) => p[1]);
+    const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+    const { width, height } = this.app.screen;
+    const pad = 36;
+    const s = Math.min((width - 2 * pad) / (x1 - x0 || 1), (height - 2 * pad) / (y1 - y0 || 1));
+    this.world.scale.set(s);
+    this.world.position.set((width - (x1 - x0) * s) / 2 - x0 * s, (height - (y1 - y0) * s) / 2 - y0 * s);
+    this.viewChanged();
+  }
+
+  zoomAt(sx: number, sy: number, factor: number): void {
+    this.userMoved = true;
+    const [bx, by] = this.toBoard(sx, sy);
+    const s = Math.max(0.5, Math.min(400, this.world.scale.x * factor));
+    this.world.scale.set(s);
+    this.world.position.set(sx - bx * s, sy - by * s);
+    this.viewChanged();
+  }
+
+  panBy(dx: number, dy: number): void {
+    this.userMoved = true;
+    this.world.position.set(this.world.x + dx, this.world.y + dy);
+    this.viewChanged();
+  }
+
+  setBoard(next: Board): void {
+    const prev = this.board;
+    this.board = next;
+    if (!this.ready) return;
+    this.build(next);
+    if (prev) this.animateChange(prev, next);
+  }
+
+  setLayer(layer: string): void {
+    this.layer = layer;
+    this.applyLayers();
+    this.drawHighlight();
+  }
+
+  setSelection(sel: Selection): void {
+    this.selection = sel;
+    this.drawHighlight();
+  }
+
+  setProposals(changes: Change[]): void {
+    this.proposals = changes;
+    this.drawGhosts();
+  }
+
+  setFocus(focus: FocusMark | null): void {
+    this.focus = focus;
+    if (!focus || !this.board) { this.focusAt = null; this.placeFocus(); return; }
+    const f = focus.ref ? this.board.footprints.find((x) => x.ref === focus.ref) : undefined;
+    const target: Pt | null = typeof focus.x_mm === 'number' && typeof focus.y_mm === 'number' ? [focus.x_mm, focus.y_mm] : f ? [f.x_mm, f.y_mm] : null;
+    this.focusText.text = focus.note.length > 48 ? focus.note.slice(0, 47) + '…' : focus.note;
+    const b = this.focusText.getLocalBounds();
+    this.focusBg.clear().roundRect(12, -13, b.width + 14, 26, 5).fill({ color: 0x0c0d0f, alpha: 0.92 }).stroke({ width: 1, color: 0x26292d });
+    if (!target) { this.focusAt = null; this.placeFocus(); return; }
+    const from = this.focusAt;
+    if (!from || this.reducedMotion) { this.focusAt = target; this.placeFocus(); return; }
+    this.tween(900, GLIDE, (p) => { this.focusAt = [from[0] + (target[0] - from[0]) * p, from[1] + (target[1] - from[1]) * p]; this.placeFocus(); });
+  }
+
+  // ---- building ------------------------------------------------------------------------------------
+
+  private build(board: Board): void {
+    const keep = new Set<Container>([this.highlight, this.ghosts, this.ghostLabels]);
+    this.world.removeChildren().forEach((c) => { if (!keep.has(c)) c.destroy({ children: true }); });
+    this.copper.clear();
+    this.fps.clear();
+    const base = new Graphics();
+    const pts = board.outline.flatMap((s) => [s.a, s.b]);
+    if (pts.length) {
+      const xs = pts.map((p) => p[0]);
+      const ys = pts.map((p) => p[1]);
+      base.rect(Math.min(...xs), Math.min(...ys), Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)).fill({ color: C.board });
+      for (const s of board.outline) base.moveTo(s.a[0], s.a[1]).lineTo(s.b[0], s.b[1]);
+      base.stroke({ width: 1, color: C.edge, pixelLine: true });
+    }
+    this.world.addChild(base);
+    // Copper, bottom layer first so the top draws over it.
+    for (const name of [...layerOrder(board)].reverse()) {
+      const layer = new Container();
+      const tint = layerTint(name);
+      const g = new Graphics();
+      for (const z of board.zones.filter((z) => z.layer === name && z.outline.length > 2)) {
+        g.poly(z.outline.flat()).fill({ color: tint, alpha: 0.05 }).stroke({ width: 1, color: tint, alpha: 0.18, pixelLine: true });
+      }
+      for (const t of board.tracks) if (t.layer === name) g.moveTo(t.x1_mm, t.y1_mm).lineTo(t.x2_mm, t.y2_mm).stroke({ width: t.width_mm, color: tint, cap: 'round' });
+      layer.addChild(g);
+      this.copper.set(name, layer);
+      this.world.addChild(layer);
+    }
+    const vias = new Graphics();
+    for (const v of board.vias) vias.circle(v.x_mm, v.y_mm, v.size_mm / 2).fill({ color: C.via }).circle(v.x_mm, v.y_mm, v.drill_mm / 2).fill({ color: C.board });
+    this.viaLayer = new Container();
+    this.viaLayer.addChild(vias);
+    this.world.addChild(this.viaLayer);
+    this.parts = new Container();
+    for (const f of board.footprints) this.parts.addChild(this.buildFootprint(f));
+    this.world.addChild(this.parts, this.highlight, this.ghosts, this.ghostLabels);
+    this.applyLayers();
+    this.drawHighlight();
+    this.drawGhosts();
+    if (!this.fitted) { this.fit(); this.fitted = true; }
+    this.setFocus(this.focus);
+  }
+
+  private buildFootprint(f: Footprint): Container {
+    const root = new Container();
+    root.position.set(f.x_mm, f.y_mm);
+    root.rotation = -f.rot_deg * deg;
+    const body = new Graphics();
+    const court = f.courtyard.map((p) => toLocal(f, p));
+    if (court.length > 2) body.poly(court.flat()).fill({ color: C.body, alpha: 0.55 }).stroke({ width: 1, color: f.locked ? 0x5a5e64 : C.bodyLine, pixelLine: true });
+    root.addChild(body);
+    const pads = new Map<string, Graphics>();
+    for (const p of f.pads) {
+      const layers = p.layers.includes('*.Cu') ? [...this.copper.keys()] : p.layers.filter((l) => l.endsWith('.Cu'));
+      for (const l of layers) {
+        let g = pads.get(l);
+        if (!g) { g = new Graphics(); pads.set(l, g); root.addChild(g); }
+        const [lx, ly] = toLocal(f, [p.x_mm, p.y_mm]);
+        const color = lighten(layerTint(l), 0.18);
+        if (p.shape === 'circle') g.circle(lx, ly, p.w_mm / 2).fill({ color });
+        else g.poly(rectPoly(lx, ly, p.w_mm, p.h_mm, p.rot_deg - f.rot_deg)).fill({ color });
+        if (p.drill_mm) g.circle(lx, ly, p.drill_mm / 2).fill({ color: C.board });
+      }
+    }
+    if (court.length > 2) {
+      const xs = court.map((p) => p[0]);
+      const ys = court.map((p) => p[1]);
+      const size = Math.max(0.45, Math.min(1.6, Math.min(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) * 0.32));
+      const label = new Text({ text: f.ref, style: { fontFamily: 'JetBrains Mono', fontSize: 48, fill: C.label } });
+      label.anchor.set(0.5);
+      label.scale.set(size / 48);
+      label.rotation = f.rot_deg * deg; // keep text upright on the board
+      label.alpha = 0.85;
+      root.addChild(label);
+    }
+    this.fps.set(f.ref, { root, pads, fp: f });
+    return root;
+  }
+
+  private applyLayers(): void {
+    for (const [name, c] of this.copper) c.alpha = layerStyle(name, this.layer).alpha;
+    for (const v of this.fps.values()) for (const [name, g] of v.pads) g.alpha = layerStyle(name, this.layer).alpha;
+    this.viaLayer.alpha = this.layer === 'all' ? 1 : 0.6;
+  }
+
+  private drawHighlight(): void {
+    const g = this.highlight.clear();
+    const b = this.board;
+    const sel = this.selection;
+    if (!b || !sel) return;
+    if (sel.kind === 'part') {
+      const f = b.footprints.find((x) => x.ref === sel.ref);
+      if (!f) return;
+      if (f.courtyard.length > 2) g.poly(f.courtyard.flat()).stroke({ width: 1.5 / this.scale, color: C.white, alpha: 0.95 });
+    } else {
+      const tracks = sel.kind === 'net' ? b.tracks.filter((t) => t.net === sel.name) : b.tracks.filter((t) => t.uuid === sel.uuid);
+      for (const t of tracks) g.moveTo(t.x1_mm, t.y1_mm).lineTo(t.x2_mm, t.y2_mm).stroke({ width: t.width_mm + 0.08, color: C.white, cap: 'round', alpha: this.layer === 'all' || t.layer === this.layer ? 0.95 : 0.45 });
+      if (sel.kind === 'net') {
+        for (const f of b.footprints) for (const p of f.pads) if (p.net === sel.name) g.poly(rectPoly(p.x_mm, p.y_mm, p.w_mm, p.h_mm, p.rot_deg)).fill({ color: C.white, alpha: 0.9 });
+        for (const v of b.vias) if (v.net === sel.name) g.circle(v.x_mm, v.y_mm, v.size_mm / 2).fill({ color: C.white, alpha: 0.9 });
+      }
+    }
+  }
+
+  private drawGhosts(): void {
+    const g = this.ghosts.clear();
+    this.ghostLabels.removeChildren().forEach((c) => c.destroy());
+    const b = this.board;
+    if (!b) return;
+    const px = 1 / this.scale;
+    for (const ch of this.proposals) {
+      for (const op of ch.ops) {
+        if (op.kind === 'move_part') {
+          const f = b.footprints.find((x) => x.ref === op.ref);
+          if (!f || f.courtyard.length < 3) continue;
+          const local = f.courtyard.map((p) => toLocal(f, p));
+          const c = Math.cos(op.rot_deg * deg);
+          const s = Math.sin(op.rot_deg * deg);
+          const moved = local.map(([x, y]) => [op.x_mm + x * c + y * s, op.y_mm - x * s + y * c] as Pt);
+          moved.forEach((a, i) => dashed(g, a, moved[(i + 1) % moved.length]!, 5 * px, 4 * px));
+          dashed(g, [f.x_mm, f.y_mm], [op.x_mm, op.y_mm], 2 * px, 4 * px);
+          const t = new Text({ text: op.ref, style: { fontFamily: 'JetBrains Mono', fontSize: 48, fill: C.white } });
+          t.anchor.set(0.5);
+          t.scale.set(Math.max(0.45, 11 * px) / 48);
+          t.position.set(op.x_mm, op.y_mm);
+          t.alpha = 0.9;
+          this.ghostLabels.addChild(t);
+        } else if (op.kind === 'add_track') {
+          dashed(g, [op.x1_mm, op.y1_mm], [op.x2_mm, op.y2_mm], 5 * px, 4 * px);
+        } else if (op.kind === 'delete_track') {
+          const t = b.tracks.find((x) => x.uuid === op.uuid);
+          if (t) dashed(g, [t.x1_mm, t.y1_mm], [t.x2_mm, t.y2_mm], 3 * px, 3 * px);
+        }
+      }
+    }
+    g.stroke({ width: 1.5 * px, color: C.white, alpha: 0.9 });
+    for (const ch of this.proposals) for (const op of ch.ops) {
+      if (op.kind !== 'delete_track') continue;
+      const t = b.tracks.find((x) => x.uuid === op.uuid);
+      if (t) g.moveTo(t.x1_mm, t.y1_mm).lineTo(t.x2_mm, t.y2_mm).stroke({ width: t.width_mm, color: C.bad, alpha: 0.35, cap: 'round' });
+    }
+  }
+
+  private placeFocus(): void {
+    this.focusMark.visible = !!this.focusAt;
+    if (!this.focusAt) return;
+    const [sx, sy] = this.toScreen(this.focusAt);
+    this.focusMark.position.set(sx, sy);
+    this.focusRing.clear().circle(0, 0, 6).stroke({ width: 1.5, color: C.white });
+  }
+
+  private viewChanged(): void {
+    this.placeFocus();
+    this.drawGhosts();
+    this.drawHighlight();
+    this.onViewChange();
+  }
+
+  // ---- motion --------------------------------------------------------------------------------------
+
+  private tween(dur: number, ease: (t: number) => number, step: (p: number) => void, done?: () => void): void {
+    if (this.reducedMotion) { step(1); done?.(); return; }
+    this.tweens.push({ t0: performance.now(), dur, ease, step, ...(done ? { done } : {}) });
+    step(0);
+  }
+
+  private tick(): void {
+    if (!this.tweens.length) return;
+    const now = performance.now();
+    this.tweens = this.tweens.filter((t) => {
+      const p = Math.min(1, (now - t.t0) / t.dur);
+      t.step(t.ease(p));
+      if (p >= 1) { t.done?.(); return false; }
+      return true;
+    });
+  }
+
+  private animateChange(prev: Board, next: Board): void {
+    const d = diffBoards(prev, next);
+    for (const m of d.moved) {
+      const v = this.fps.get(m.ref);
+      if (!v) continue;
+      const [fx, fy, fr] = m.from;
+      const [tx, ty, tr] = m.to;
+      const turn = ((tr - fr) % 360 + 540) % 360 - 180;
+      this.tween(1100, GLIDE, (p) => {
+        v.root.position.set(fx + (tx - fx) * p, fy + (ty - fy) * p);
+        v.root.rotation = -(fr + turn * p) * deg;
+      });
+    }
+    for (const t of d.added) this.drawIn(t);
+    for (const t of d.removed) this.fadeOut(t);
+  }
+
+  private drawIn(t: Track): void {
+    const layer = this.copper.get(t.layer);
+    if (!layer) return;
+    const g = new Graphics();
+    layer.addChild(g);
+    // Hide the track in the static layer graphics by drawing over it with the board colour first.
+    const mask = new Graphics().moveTo(t.x1_mm, t.y1_mm).lineTo(t.x2_mm, t.y2_mm).stroke({ width: t.width_mm + 0.02, color: C.board, cap: 'round' });
+    layer.addChild(mask);
+    layer.addChild(g);
+    this.tween(1200, SETTLE, (p) => {
+      g.clear().moveTo(t.x1_mm, t.y1_mm).lineTo(t.x1_mm + (t.x2_mm - t.x1_mm) * p, t.y1_mm + (t.y2_mm - t.y1_mm) * p).stroke({ width: t.width_mm, color: lighten(layerTint(t.layer), 0.35 * (1 - p)), cap: 'round' });
+    }, () => { mask.destroy(); });
+  }
+
+  private fadeOut(t: Track): void {
+    const layer = this.copper.get(t.layer);
+    if (!layer) return;
+    const g = new Graphics().moveTo(t.x1_mm, t.y1_mm).lineTo(t.x2_mm, t.y2_mm).stroke({ width: t.width_mm, color: layerTint(t.layer), cap: 'round' });
+    layer.addChild(g);
+    this.tween(400, SETTLE, (p) => { g.alpha = 1 - p; }, () => g.destroy());
+  }
+}
