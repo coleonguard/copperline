@@ -4,3 +4,4 @@ dist/
 __pycache__/
 .copperline-cache/
 coverage/
+.superpowers/

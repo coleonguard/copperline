@@ -1,0 +1,77 @@
+value,footprint,assembly,lcsc,mpn,manufacturer,risk,note
+100n,C_0402_1005Metric,jlc,C1525,CL05B104KO5NNNC,Samsung,,16 V X7R basic
+1n,C_0402_1005Metric,jlc,C1523,0402B102K500NT,FH (Guangdong Fenghua Advanced Tech),,50 V X7R basic (TPS22917 CT, VCT >= 7 V)
+1u,C_0402_1005Metric,jlc,C52923,CL05A105KA5NQNC,Samsung,,25 V X5R basic
+10u,C_0805_2012Metric,jlc,C15850,CL21A106KAYNNNE,Samsung,,25 V X5R basic
+10u/25V,C_0805_2012Metric,jlc,C15850,CL21A106KAYNNNE,Samsung,,25 V X5R basic
+22u,C_0805_2012Metric,jlc,C45783,CL21A226MAQNNNE,Samsung,,25 V X5R basic; DC-bias derating applies
+4.7u,C_0805_2012Metric,jlc,C1779,CL21A475KAQNNNE,Samsung,,25 V X5R basic
+4.7u/25V,C_0805_2012Metric,jlc,C1779,CL21A475KAQNNNE,Samsung,,25 V X5R basic
+10k,R_0402_1005Metric,jlc,C25744,0402WGF1002TCE,Uniroyal,,1% basic
+5.1k,R_0402_1005Metric,jlc,C25905,0402WGF5101TCE,Uniroyal,,1% basic (USB-C CC)
+100k,R_0402_1005Metric,jlc,C25741,0402WGF1003TCE,Uniroyal,,1% basic
+36.5k 1%,R_0402_1005Metric,jlc,C25887,0402WGF3652TCE,Uniroyal,,1% extended
+16.2k 1%,R_0402_1005Metric,jlc,C27176,0402WGF1622TCE,Uniroyal,,1% extended
+0R,R_0402_1005Metric,jlc,C17168,0402WGF0000TCE,Uniroyal,,basic
+1M,R_0402_1005Metric,jlc,C26083,0402WGF1004TCE,Uniroyal,,1% basic
+4.7k,R_0402_1005Metric,jlc,C25900,0402WGF4701TCE,Uniroyal,,1% basic
+1k,R_0402_1005Metric,jlc,C11702,0402WGF1001TCE,Uniroyal,,1% basic
+4.7M,R_0402_1005Metric,jlc,C474132,0402WGF4704TCE,Uniroyal,,1% extended
+47k,R_0402_1005Metric,jlc,C25792,0402WGF4702TCE,Uniroyal,,1% basic
+330,R_0402_1005Metric,jlc,C25104,0402WGF3300TCE,Uniroyal,,1% basic
+STATUS,LED_0603_1608Metric,jlc,C2286,KT-0603R,Hubei KENTO,,red basic
+SS34,D_SMA,jlc,C8678,SS34,MDD,,basic
+SMAJ12A,D_SMA,jlc,C113957,SMAJ12A,MDD,,
+PESD5V0L5UV,SOT-666,jlc,C84255,"PESD5V0L5UV,115",Nexperia,,replaces PESD3V3L5UV (0 stock); same family and package; pinout VERIFY
+USB-C sink,USB_C_Receptacle_GCT_USB4105-xx-A_16P_TopMnt_Horizontal,jlc,C3020560,USB4105-GF-A,GCT,,
+PV in,JST_PH_S2B-PH-SM4-TB_1x02-1MP_P2.00mm_Horizontal,jlc,C54582899,XY-S2B-PH-SM4-TB,XYECONN,,JST original out of stock; footprint-compatible copy (VERIFY drawing)
+"1S pack (BAT+, NTC, GND)",JST_PH_S3B-PH-SM4-TB_1x03-1MP_P2.00mm_Horizontal,jlc,C265101,S3B-PH-SM4-TB(LF)(SN),JST,,
+sensor_edge_v1 slot *,Samtec_HSEC8-110-01-S-D-EM2,not_placed,C4845888,HSEC8-110-01-S-D-EM2,Samtec,HD-002,JLCPCB lists it with 0 stock: buy from Samtec/distributor and hand-solder (owner decision 2026-11-17)
+2.2u DFE252012F-2R2M,L_1008_2520Metric,jlc,C576403,DFE252012F-2R2M=P2,Murata,,
+RESET,SW_SPST_PTS810,jlc,C221895,PTS810SJG250SMTRLFS,C&K,,SJM variant low stock; SJG is the same body
+BOOT,SW_SPST_PTS810,jlc,C221895,PTS810SJG250SMTRLFS,C&K,,SJM variant low stock; SJG is the same body
+*,TestPoint_Pad_D1.0mm,board_feature,,,,,bare copper pad
+sensor_edge_v1 card fingers,CardEdge_sensor_edge_v1_2x10_P0.8mm,board_feature,,,,,gold fingers are part of the PCB
+ESP32-H2-MINI-1-H4S,ESP32-H2-MINI-1,jlc_global,C47967030,ESP32-H2-MINI-1-H4S,Espressif,HD-023,owner-approved 2026-11-21: JLCPCB global-sources it (DigiKey) and places it; 9-20 business days
+TPS22917DBVR,SOT-23-6,jlc,C2681320,TPS22917DBVR,TI,,
+TCA9546APWR,TSSOP-16_4.4x5mm_P0.65mm,jlc,C201653,TCA9546APWR,TI,,
+TCA9535PWR,TSSOP-24_4.4x7.8mm_P0.65mm,jlc,C130204,TCA9535PWR,TI,,
+TS3A5017RSVR,UQFN-16_1.8x2.6mm_P0.4mm,jlc,C112339,TS3A5017RSVR,TI,,
+USBLC6-2SC6,SOT-23-6,jlc,C7519,USBLC6-2SC6,ST,,
+TPS2121RUXR,Texas_VQFN-HR-12_2x2.5mm_P0.5mm,jlc,C485916,TPS2121RUXR,TI,,
+BQ25186DLHR,Texas_DLH0010A_WSON-10-1EP_2.2x2mm_P0.4mm,jlc,C44639442,BQ25186DLHR,TI,,
+TPS63900DSKR,WSON-10-1EP_2.5x2.5mm_P0.5mm_EP1.2x2mm,jlc,C1518762,TPS63900DSKR,TI,,
+24AA025E48T-I/OT,SOT-23-6,jlc,C129895,24AA025E48T-I/OT,Microchip,,
+TMAG5273A1QDBVR,SOT-23-6,jlc,C3716049,TMAG5273A1QDBVR,TI,,
+SN74AUP1G04DBVR,SOT-23-5,jlc,C2682121,SN74AUP1G04DBVR,TI,,
+EKMB1101111,PIR_Panasonic_EKMB_TO-5,not_placed,C3678679,EKMB1101111,Panasonic,HD-022,no low-power PIR stocked by JLCPCB; sensor choice open
+LIS2DW12TR,LGA-12_2x2mm_P0.5mm,jlc,C189624,LIS2DW12TR,ST,,
+SHT40-AD1B,Sensirion_DFN-4_1.5x1.5mm_P0.8mm_SHT4x_CentralKeepout,jlc,C2909890,SHT40-AD1B-R2,Sensirion,,
+AP2112K-3.3TRG1,SOT-23-5,jlc,C51118,AP2112K-3.3TRG1,Diodes Inc,,TL-DBG-001 3.3 V LDO
+MCP2221AT-I/SL,SOIC-14_3.9x8.7mm_P1.27mm,jlc,C626750,MCP2221AT-I/SL,Microchip,,TL-DBG-001 USB bridge; thin stock
+SN74LVC1G125DBVR,SOT-23-5,jlc,C23654,SN74LVC1G125DBVR,TI,,TL-DBG-001 UART TX buffer (Ioff)
+* meter,PinHeader_1x02_P2.54mm_Vertical,jlc,C492401,PZ254V-11-02P,XFCN,,through-hole (JLCPCB THT assembly); shunt bought separately
+27k,R_0402_1005Metric,jlc,C25771,0402WGF2702TCE,Uniroyal,,1% extended; TPS2121 PR1 divider (decision 4)
+150k 1%,R_0402_1005Metric,jlc,C25755,0402WGF1503TCE,Uniroyal,,1% extended; TPS2553 ILIM (decision 3)
+0R,R_0805_2012Metric,jlc,C17477,0805W8F0000T5E,Uniroyal,,basic; power-path links
+2.2u/25V,C_0805_2012Metric,jlc,C87994,CL21A225KAFNNNE,Samsung,,25 V X5R; BQ25186 BAT cap (decision 5)
+AO3401A,SOT-23,jlc,C15127,AO3401A,Alpha & Omega,,basic; reverse-pack P-FET (decision 6)
+TPS2553DBVR-1,SOT-23-6,jlc,C111738,TPS2553DBVR-1,TI,,latch-off current-limited SW switch (decision 3)
+TAMPER loop,JST_PH_S2B-PH-SM4-TB_1x02-1MP_P2.00mm_Horizontal,jlc,C54582899,XY-S2B-PH-SM4-TB,XYECONN,,same 2-pin PH copy as the PV input (VERIFY drawing)
+TC2030 PROG,Tag-Connect_TC2030-IDC-NL_2x03_P1.27mm_Vertical,board_feature,,,,,Tag-Connect pads and holes: no part
+3.3k,R_0402_1005Metric,jlc,C25890,0402WGF3301TCE,UNI-ROYAL,,basic
+2.2k,R_0402_1005Metric,jlc,C25879,0402WGF2201TCE,UNI-ROYAL,,basic
+LED_GREEN,LED_0603_1608Metric,jlc,C2986030,19-217/G7C-AN1P2/6T,Everlight,,yellow-green 2.0 V: lights on a 3.3 V anode at 0.5 mA (InGaN green needs ~2.6 V)
+LED_RED,LED_0603_1608Metric,jlc,C2286,KT-0603R,Hubei KENTO,,red basic
+1u/25V,C_0402_1005Metric,jlc,C52923,CL05A105KA5NQNC,Samsung,,25 V X5R basic
+GND hook,TestPoint_Keystone_5000-5004_Miniature,jlc,C238122,5001,Keystone,,THT loop; JLCPCB through-hole assembly (stock found 2026-11-21, closes HD-042)
+10n,C_0402_1005Metric,jlc,C15195,CL05B103KB5NNNC,Samsung,,50 V X7R basic (tamper RC)
+2xAA Li-FeS2,BatteryHolder_Keystone_2462_2xAA,jlc,C3029547,2462,Keystone,,through-hole 2xAA holder; JLCPCB THT assembly; KiCad stock footprint
+100,R_0402_1005Metric,jlc,C25076,0402WGF1000TCE,UNI-ROYAL,,basic
+USER,SW_SPST_PTS810,jlc,C221895,PTS810SJG250SMTRLFS,C&K,,same body as RESET/BOOT
+TPS2116DRLR,SOT-583-8,jlc,C3235557,TPS2116DRLR,TI,,USB/battery priority power mux
+TMAG5273B2QDBVR,SOT-23-6,jlc,C41935525,TMAG5273B2QDBVR,TI,HD-045,3-axis Hall x2 range at I2C 0x22; replaces the A2 (C3020565 out of stock 2026-11-24)
+PIR223D-S0,PIR_NEWOPTO_PIR223D_TO-5,jlc,C2887901,PIR223D-S0,NEWOPTO,,digital PIR TO-5; JLCPCB THT assembly; pinout checked vs spec 2020-06-01 (HD-044)
+LID,SW_Push_1P1T_XKB_TS-1187A,jlc,C318884,TS-1187A-B-A-B,XKB Connection,,basic 5.1 mm tactile; lid tamper pressed by the cover's spring finger (-30 C rating, HD-049)
+BATT DOOR,SW_Push_1P1T_XKB_TS-1187A,jlc,C318884,TS-1187A-B-A-B,XKB Connection,,basic 5.1 mm tactile; battery-door tamper (HD-049)
+LOOP,SolderJumper-2_P1.3mm_Bridged_RoundedPad1.0x1.5mm,board_feature,,,,,bridged solder jumper: copper only
