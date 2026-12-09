@@ -18,7 +18,8 @@
   "dependencies": {
     "@copperline/server": "workspace:*",
     "@copperline/checks": "workspace:*",
-    "@copperline/mcp": "workspace:*"
+    "@copperline/mcp": "workspace:*",
+    "@copperline/agent-api": "workspace:*"
   },
   "devDependencies": {},
   "bin": {

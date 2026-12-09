@@ -1,7 +1,10 @@
 #!/usr/bin/env node
 /** copperline serve <dir> [--port N] [--open] | copperline check <dir> [--only a,b] | copperline models fetch <dir> | copperline mcp */
 import { execFile } from 'node:child_process';
-import { resolve } from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { decl, renderDocs } from '@copperline/agent-api';
 import { pathToFileURL } from 'node:url';
 import { ALL_CHECKS, EvidenceStore, fetchLcscModel, modelCache, modelFetchPlan, runChecks } from '@copperline/checks';
 import { runStdio } from '@copperline/mcp';
@@ -12,7 +15,27 @@ const USAGE = `usage:
   copperline check <project dir> [--only erc,drc,...]  run checks; exit 0 only if all pass
   copperline models fetch <project dir> [--dry-run]    download 3D models KiCad lacks, from EasyEDA by LCSC number
   copperline mcp                                       MCP connector on stdio (for Claude Code, Cursor, ...)
+  copperline read <name> ['<json args>']               a read, as the default agent session (or COPPERLINE_TOKEN)
+  copperline do <name> ['<json args>']                 an action, likewise
+  copperline connect <name> [--grants read,talk,...]   a new agent session: prints its token and setup lines
+  copperline docs                                      the agent API, generated from its declarations
 `;
+
+/** A call to the running studio, as an agent (the person's launch token only with asPerson). */
+async function studioCall(name: string, args: unknown, how: 'read' | 'do', asPerson = false): Promise<unknown> {
+  const home = process.env.COPPERLINE_HOME ?? join(homedir(), '.copperline');
+  const file = join(home, 'session.json');
+  if (!existsSync(file)) throw new Error('Copperline is not running: start it with `copperline serve <project dir>`');
+  const s = JSON.parse(readFileSync(file, 'utf8')) as { url: string; token: string; agent_token?: string };
+  const token = asPerson ? s.token : process.env.COPPERLINE_TOKEN ?? s.agent_token;
+  let res: Response;
+  try {
+    res = await fetch(`${s.url}/api/${how}/${name}`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', 'x-copperline-agent': 'copperline cli' }, body: JSON.stringify(args ?? {}) });
+  } catch { throw new Error(`Copperline is not answering at ${s.url}`); }
+  const data = (await res.json()) as { error?: string };
+  if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
+  return data;
+}
 
 const flag = (args: string[], name: string): string | undefined => {
   const i = args.indexOf(name);
@@ -62,6 +85,21 @@ export async function main(argv: string[], write: (s: string) => void = (s) => p
     }
     return failed ? 1 : 0;
   }
+  if ((cmd === 'read' || cmd === 'do') && rest[0]) {
+    const d = decl(rest[0]);
+    if (!d || d.who === 'person') { write(`no ${cmd === 'read' ? 'read' : 'action'} named ${rest[0]}: see copperline docs\n`); return 2; }
+    let args: unknown = {};
+    if (rest[1]) { try { args = JSON.parse(rest[1]); } catch { write('arguments must be JSON, e.g. \'{"ref":"U6"}\'\n'); return 2; } }
+    write(`${JSON.stringify(await studioCall(d.name, args, d.kind === 'read' ? 'read' : 'do'), null, 1)}\n`);
+    return 0;
+  }
+  if (cmd === 'connect' && rest[0]) {
+    const grants = flag(rest, '--grants')?.split(',');
+    const r = (await studioCall('create_session', { name: rest[0], ...(grants ? { grants } : {}) }, 'do', true)) as { session: { name: string; grants: string[] }; token: string; setup: Record<string, string> };
+    write(`Session ${r.session.name} (${r.session.grants.join(', ')}). The token is shown once.\n\nClaude Code:\n  ${r.setup.claude_code}\n\nCursor (mcp.json):\n${r.setup.cursor}\n\nCodex (config.toml):\n${r.setup.codex}\n\nAny MCP client:\n  ${r.setup.env}\n`);
+    return 0;
+  }
+  if (cmd === 'docs') { write(renderDocs()); return 0; }
   if (cmd === 'mcp') {
     await runStdio();
     return 0;

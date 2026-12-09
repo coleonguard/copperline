@@ -99,6 +99,9 @@ importers:
 
   packages/cli:
     dependencies:
+      '@copperline/agent-api':
+        specifier: workspace:*
+        version: link:../agent-api
       '@copperline/checks':
         specifier: workspace:*
         version: link:../checks

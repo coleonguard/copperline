@@ -47,3 +47,42 @@ describe('copperline models', () => {
     expect(o.text()).toMatch(/dry run: nothing downloaded/);
   }, 120_000);
 });
+
+describe('copperline read, do, connect and docs', () => {
+  it('reach the running studio as an agent, and make a session', async () => {
+    const { mkdtempSync, readFileSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const { startServer } = await import('@copperline/server');
+    const home = mkdtempSync(join(tmpdir(), 'cl-home-'));
+    const old = process.env.COPPERLINE_HOME;
+    process.env.COPPERLINE_HOME = home;
+    const s = await startServer({ dir: await tempProject(), home, runOnStart: false, checks: [] });
+    try {
+      let o = capture();
+      expect(await main(['read', 'get', '{"address":"part:U6"}'], o.write)).toBe(0);
+      expect(JSON.parse(o.text()).address).toBe('part:U6');
+      o = capture();
+      expect(await main(['read', 'whoami'], o.write)).toBe(0);
+      expect(JSON.parse(o.text()).name).toBe('copperline cli');
+      o = capture();
+      expect(await main(['do', 'accept', '{"id":"x"}'], o.write)).toBe(2);
+      await expect(main(['do', 'move_part', '{"ref":"U6"}'], capture().write)).rejects.toThrow(/x_mm/);
+      o = capture();
+      expect(await main(['connect', 'cursor', '--grants', 'read,talk'], o.write)).toBe(0);
+      expect(o.text()).toMatch(/Session cursor \(read, talk\)/);
+      expect(o.text()).toMatch(/claude mcp add copperline-cursor -e COPPERLINE_TOKEN=cla_/);
+      expect(readFileSync(join(home, 'sessions.json'), 'utf8')).not.toContain(/COPPERLINE_TOKEN=(\S+)/.exec(o.text())![1]);
+    } finally {
+      await s.close();
+      if (old === undefined) delete process.env.COPPERLINE_HOME; else process.env.COPPERLINE_HOME = old;
+    }
+  });
+
+  it('keeps docs/agent-api.md the same as the declarations (run `copperline docs` to refresh it)', async () => {
+    const { readFileSync } = await import('node:fs');
+    const o = capture();
+    expect(await main(['docs'], o.write)).toBe(0);
+    expect(readFileSync(new URL('../../../docs/agent-api.md', import.meta.url), 'utf8')).toBe(o.text());
+  });
+});
