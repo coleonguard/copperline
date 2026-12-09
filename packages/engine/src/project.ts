@@ -153,13 +153,19 @@ export class Project {
       const msg = thread.messages.find((m) => m.id === messageId);
       const action = msg?.actions[index];
       if (!msg || !action) throw new Error(`no action ${index} on message ${messageId}`);
+      // A view button shows the person something; it answers nothing, so the question stays open.
+      if (action.action) {
+        this.note({ kind: 'view', thread: threadId, text: `The person pressed "${action.label}"`, data: { action: action.action, args: action.args ?? {} } });
+        return thread;
+      }
       if (msg.actions.some((a) => a.chosen)) throw new Error('this question is already answered');
       if (action.change_id) {
         await this.acceptNow(action.change_id);
         this.note({ kind: 'accepted', change: action.change_id, thread: threadId, text: action.label });
-        for (const other of msg.actions) {
-          if (other !== action && other.change_id && this.find(other.change_id).state === 'proposed') this.rejectNow(other.change_id, `chose "${action.label}"`);
-        }
+      }
+      // Whatever was picked, the proposals offered beside it are withdrawn.
+      for (const other of msg.actions) {
+        if (other !== action && other.change_id && this.find(other.change_id).state === 'proposed') this.rejectNow(other.change_id, `chose "${action.label}"`);
       }
       action.chosen = true;
       return action.change_id ? this.saveThread(thread) : this.postNow(thread, { kind: 'person' }, action.label, []);

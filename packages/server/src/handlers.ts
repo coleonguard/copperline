@@ -223,6 +223,8 @@ export function makeHandlers(deps: Deps): { handlers: Record<string, Handler>; n
   };
   const feed = async (ctx: Ctx, after: number, timeout_ms: number, keep: (a: Activity) => boolean) => {
     const end = Date.now() + timeout_ms;
+    // A cursor past anything this run of the studio has produced is from before a restart: start over.
+    if (after > project.activitySeq()) after = 0;
     deps.onListen(1);
     try {
       for (;;) {

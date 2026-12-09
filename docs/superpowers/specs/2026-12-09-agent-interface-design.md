@@ -1,6 +1,6 @@
 # The agent interface: one definition per feature, shared by the UI and every agent
 
-Status: draft for the owner's approval, 2026-12-09. Builds on `2026-12-09-copperline-design.md` (7.3
+Status: approved 2026-12-09 and built (agent-api, server handlers, MCP, UI, CLI); see the plan for what was deferred. Builds on `2026-12-09-copperline-design.md` (7.3
 Working together, 7.6 Architecture) and `2026-12-08-collaborate-and-ship-design.md` (threads, buttons).
 
 ## 1. Intent

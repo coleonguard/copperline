@@ -217,4 +217,21 @@ describe('agents and the person', () => {
     expect(ok.data.messages.at(-1).actions[0]).toEqual({ label: 'Open results', action: 'open_check', args: { check: 'where' } });
     expect((await agent(st, '/api/do/reply', { thread_id: t.id, text: 'x', actions: [{ label: 'Accept', action: 'accept', args: { id: 'c' } }] })).status).toBe(400);
   });
+
+  it('do not lose events when the studio restarts under a listening agent', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'cl-home-'));
+    const dir = await tempProject();
+    let st = await studio({ home, dir });
+    for (const text of ['one', 'two', 'three']) await person(st, '/api/do/person_comment', { text });
+    const cursor = (await agent(st, '/api/read/next_events', { timeout_s: 0.1 })).data.next_after as number;
+    expect(cursor).toBe(3);
+    await st.close();
+    st = await studio({ home, dir });
+    const listening = agent(st, '/api/read/next_events', { after: cursor, timeout_s: 5, kinds: ['message'] });
+    await new Promise((r) => setTimeout(r, 100));
+    await person(st, '/api/do/person_comment', { text: 'after the restart' });
+    const got = (await listening).data;
+    expect(got.events.map((e: { text: string }) => e.text)).toEqual(['after the restart']);
+    expect(got.note ?? '').not.toMatch(/Nothing yet/);
+  });
 });

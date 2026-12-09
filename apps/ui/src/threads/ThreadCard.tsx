@@ -36,7 +36,7 @@ export function Messages({ thread, onAct }: { thread: Thread; onAct: Props['onAc
   return (
     <ol className="messages">
       {thread.messages.map((m) => {
-        const answered = m.actions.some((a) => a.chosen);
+        const answered = m.actions.some((a) => a.chosen && !a.action);
         return (
           <li key={m.id}>
             <span className="who dim mono">{m.author.kind === 'person' ? 'You' : m.author.kind === 'agent' ? m.author.name : authorTag(m.author)}</span>
@@ -44,9 +44,9 @@ export function Messages({ thread, onAct }: { thread: Thread; onAct: Props['onAc
             {m.actions.length ? (
               <div className="choices">
                 {m.actions.map((a, i) => (
-                  <button key={i} className={`choice${a.chosen ? ' chosen' : ''}`} aria-pressed={!!a.chosen} disabled={answered && !a.chosen}
+                  <button key={i} className={`choice${a.chosen ? ' chosen' : ''}`} aria-pressed={!!a.chosen} disabled={answered && !a.chosen && !a.action}
                     title={a.change_id ? 'Applies the proposed change' : a.action ? 'Shows it here, and tells the agent' : 'Sends this answer'}
-                    onClick={() => !answered && onAct(thread.id, m.id, i)}>
+                    onClick={() => (a.action || !answered) && onAct(thread.id, m.id, i)}>
                     {a.chosen ? '✓ ' : ''}{a.label}
                   </button>
                 ))}

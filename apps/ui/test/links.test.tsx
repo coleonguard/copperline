@@ -26,3 +26,10 @@ describe('snapshot spec', () => {
     expect(snapshotSpec(q({ view: 'nonsense', region: [1, 'x', 3, 4] }))).toEqual({ view: 'layout' });
   });
 });
+
+describe('plain text of a message', () => {
+  it('shows a link by its label where links cannot be pressed', async () => {
+    const { plainText } = await import('../src/threads/RichText');
+    expect(plainText('No: [U6](cl:part:U6) clears [J9](cl:part:J9); see [x](https://e.invalid).')).toBe('No: U6 clears J9; see [x](https://e.invalid).');
+  });
+});

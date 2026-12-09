@@ -1,6 +1,7 @@
 import { AnimatePresence, motion } from 'motion/react';
 import { ago, authorLine, authorTag, describeOp, timeline } from '../describe';
 import { anchorLabel } from '../threads/anchor';
+import { plainText } from '../threads/RichText';
 import { Composer, Messages } from '../threads/ThreadCard';
 import type { Board, Change, Thread } from '../types';
 
@@ -89,7 +90,7 @@ export function History({ history, outside, board = null, now_ms, onAccept, onRe
                   <span className="pin-dot" aria-hidden />{anchorLabel(t.anchor, board)}
                 </button>
                 <span />
-                <span className="mut clamp">{last.author.kind === 'agent' ? `${last.author.name}: ` : ''}{last.text || last.actions.map((a) => a.label).join(' · ')}</span>
+                <span className="mut clamp">{last.author.kind === 'agent' ? `${last.author.name}: ` : ''}{plainText(last.text) || last.actions.map((a) => a.label).join(' · ')}</span>
               </motion.li>
             );
           })}

@@ -97,6 +97,8 @@ export class BoardScene {
   onViewChange: () => void = () => undefined;
 
   async init(host: HTMLElement): Promise<void> {
+    // Labels are drawn once into textures: load their font first, or they keep a fallback face.
+    await loadLabelFont();
     await this.app.init({ resizeTo: host, antialias: true, backgroundAlpha: 0, resolution: Math.min(window.devicePixelRatio || 1, 2), autoDensity: true });
     if (this.destroyed) { this.app.destroy(true); return; }
     host.appendChild(this.app.canvas);
@@ -601,4 +603,13 @@ export class BoardScene {
     layer.addChild(g);
     this.tween(400, SETTLE, (p) => { g.alpha = 1 - p; }, () => g.destroy());
   }
+}
+
+/** The board's label font, loaded before anything is drawn. Gives up after 3 s rather than block the board. */
+export async function loadLabelFont(): Promise<void> {
+  if (typeof document === 'undefined' || !document.fonts?.load) return;
+  await Promise.race([
+    Promise.all(['400 48px "JetBrains Mono"', '500 12px "JetBrains Mono"'].map((f) => document.fonts.load(f))).catch(() => undefined),
+    new Promise((r) => setTimeout(r, 3000)),
+  ]);
 }

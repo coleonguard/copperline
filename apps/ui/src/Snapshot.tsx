@@ -44,7 +44,8 @@ export function Snapshot({ spec }: { spec: SnapshotSpec }) {
       if (!drawn) return;
       clearInterval(t);
       // Two frames for the last draw to reach the screen.
-      requestAnimationFrame(() => requestAnimationFrame(() => setReady(true)));
+      // Fonts first, so labels are drawn in the studio's type and not a fallback.
+      void document.fonts.ready.then(() => requestAnimationFrame(() => requestAnimationFrame(() => setReady(true))));
     }, 100);
     return () => clearInterval(t);
   }, [s.loaded, ready, spec.view]);

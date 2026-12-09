@@ -121,14 +121,34 @@ describe('threads', () => {
     expect(a).toEqual(expect.objectContaining({ mentions: ['cursor'], data: { context }, addresses: [`thread:${t.id}`] }));
   });
 
-  it('stores view-action buttons, and pressing one is a plain answer', async () => {
+  it('stores view-action buttons; pressing one shows something but answers nothing', async () => {
     const t = await project.comment(person, null, 'show me');
-    const said = await project.say(t.id, agent, 'Here:', [{ label: 'Open rails', action: 'open_check', args: { check: 'rails' } }]);
+    const said = await project.say(t.id, agent, 'Here:', [{ label: 'Open rails', action: 'open_check', args: { check: 'rails' } }, { label: 'Keep it' }]);
     const m = said.messages.at(-1)!;
     expect(m.actions[0]).toEqual({ label: 'Open rails', action: 'open_check', args: { check: 'rails' } });
+    const seq = project.activitySeq();
     const after = await project.act(t.id, m.id, 0);
-    expect(after.messages.at(-1)).toEqual(expect.objectContaining({ text: 'Open rails' }));
+    // The question stays open: no answer posted, nothing chosen, and it can be pressed again.
+    expect(after.messages).toHaveLength(said.messages.length);
+    expect(after.messages.at(-1)!.actions.some((a) => a.chosen)).toBe(false);
+    await project.act(t.id, m.id, 0);
+    const heard = (await project.waitForActivity(seq, 0));
+    expect(heard.map((a) => [a.kind, a.thread, a.text])).toEqual([['view', t.id, 'The person pressed "Open rails"'], ['view', t.id, 'The person pressed "Open rails"']]);
+    const answered = await project.act(t.id, m.id, 1);
+    expect(answered.messages.at(-1)).toEqual(expect.objectContaining({ text: 'Keep it' }));
     expect(project.history().length).toBe(0);
+  });
+
+  it('withdraws the proposals offered beside a plain answer when the person picks the answer', async () => {
+    const t = await project.comment(person, 'part:U6', 'Too close?');
+    const said = await project.say(t.id, agent, 'Options:', [{ label: 'Keep as is' }, { label: 'Move', ops: [moveU6(1)], summary: 'Move U6' }]);
+    const m = said.messages.at(-1)!;
+    const offered = m.actions[1]!.change_id!;
+    expect(project.history().find((c) => c.id === offered)!.state).toBe('proposed');
+    await project.act(t.id, m.id, 0);
+    const c = project.history().find((x) => x.id === offered)!;
+    expect(c.state).toBe('rejected');
+    expect(c.reason).toBe('chose "Keep as is"');
   });
 
   it('puts applied and proposed changes on the feed', async () => {

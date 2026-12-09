@@ -38,10 +38,10 @@ so history is ordinary git.
   It refuses while outside edits are pending and asks before exporting with failing checks.
   **Refresh stock** queries JLCPCB's public parts endpoint (0.8 s between parts) and updates the snapshot.
   Copperline never uploads or orders.
-- An MCP server with these tools: `board_summary`, `get_part`, `get_evidence`, `get_history`,
-  `move_part`, `delete_track`, `add_track`, `run_checks`, `set_focus`, `get_threads`,
-  `wait_for_activity`, `reply`, `comment`, `resolve_thread`, `export_fab`, `refresh_stock`.
-  Tell your agent "work with me in Copperline" and it loops on `wait_for_activity`.
+- An agent interface (MCP, HTTP and CLI) built from one list of declared capabilities in
+  `packages/agent-api`: reading the board by address, edits, checks, threads, an event feed, the
+  person's view and pictures of the board. See [Connecting an agent](#connecting-an-agent) and
+  [docs/agent-api.md](docs/agent-api.md).
 - Results as pictures. The strip shows a small picture per check: a stock bar, a tick per SPICE case,
   a gauge against the power limit. The drawer shows:
   - **SPICE**: the ngspice waveforms for each transient case (voltage and current panels, a shared time
@@ -115,14 +115,47 @@ pnpm build
 node packages/cli/dist/cli.js serve path/to/your/kicad-project --open
 ```
 
-The server listens on 127.0.0.1 only and prints a link with a per-launch token. It writes the URL and
-token to `~/.copperline/session.json` (mode 0600), which is how the MCP server finds it.
+The server listens on 127.0.0.1 only and prints a link with a per-launch token. It writes the URL,
+that token and a default agent token to `~/.copperline/session.json` (mode 0600), which is how the
+MCP server finds the studio.
 
-To connect an agent, add the MCP server to it, for example in Claude Code:
+### Connecting an agent
+
+The quick way, using the default agent session (all permissions except `network` and `export`):
 
 ```bash
 claude mcp add copperline -- node /absolute/path/to/copperline/packages/cli/dist/cli.js mcp
 ```
+
+Then tell the agent "work with me in Copperline". It learns how from the server's instructions.
+
+For an agent with its own name and permissions, press **Connect agent** in the studio, or run
+`copperline connect <name> [--grants read,talk,propose]`. Either way you get a token, shown once, and
+setup lines for Claude Code, Cursor and Codex. Tokens are stored only as hashes in
+`~/.copperline/sessions.json`; revoke one in the same panel.
+
+What an agent can do:
+
+- **Addresses.** It names things by address: `part:U6`, `net:/VSYS`, `finding:drc/<key>`,
+  `point:106.9,100`, `check:rails`. It reads them with `get` and `search`. Text from the design files
+  (part values) comes only under `from_design`, so a board can't slip instructions to the agent.
+- **Edits.** Track edits apply in Watch mode. Part moves and lock changes are always proposals you accept.
+  A session without `apply` proposes everything. Accepting, rejecting, the mode and sessions are yours
+  alone.
+- **Talking.** It comments on an address and replies with up to three buttons, each an edit or a view
+  action. It can use `ask` to wait for your pick, and links like `[U6](cl:part:U6)` that take you there
+  when clicked.
+- **Listening.** `next_events` gives it your messages (with what you had on screen), button presses,
+  changes, how check results moved, finished jobs, and with `see_my_view` what you are looking at. A
+  message that @mentions an agent goes to that agent only.
+- **Showing and seeing.** `open_check`, `set_layer`, `select` and `set_focus` act on your screen.
+  `snapshot` returns a PNG of a view drawn by the studio's own UI, overlays included.
+- **Trying things.** `preview` runs edits on a scratch copy and returns how the chosen checks would change,
+  without touching the project. `run_checks` can run as a job.
+
+Anything else speaks the same API over HTTP (`POST /api/read/<name>`, `POST /api/do/<name>` with a bearer
+token) or the CLI: `copperline read get '{"address":"part:U6"}'`, `copperline do ...`. Run
+`copperline docs` for the reference.
 
 Run every check once, without the UI (exit code 0 only if everything passes):
 

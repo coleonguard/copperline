@@ -100,10 +100,12 @@ test('comment on a part, choose the agent’s fix, chat, open results, export fo
   await shot(page, '05-chat-and-parts');
 
   // 5. The person asks to see DRC first: the drawer switches; a finding can go to the agent.
-  heard = listen();
+  const seen = ((await studio.read('next_events', { timeout_s: 0.1 }, AGENT)) as { next_after: number }).next_after;
   await page.getByRole('button', { name: 'Check DRC first' }).click();
-  got = await heard;
-  after = got.next_after;
+  // A view button answers nothing: the agent hears it as a view event and the question stays open.
+  const pressed = (await studio.read('next_events', { after: seen, kinds: ['view'], timeout_s: 10 }, AGENT)) as { events: { text: string }[] };
+  expect(pressed.events.map((e) => e.text)).toContain('The person pressed "Check DRC first"');
+  await expect(page.getByRole('button', { name: 'Export anyway' })).toBeEnabled();
   // The button carried a view action: the DRC results open on their own.
   await expect(page.getByRole('tab', { name: /DRC/ })).toHaveAttribute('aria-selected', 'true');
   await shot(page, '06-drc-details');
