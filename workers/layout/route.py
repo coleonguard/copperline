@@ -25,8 +25,8 @@ import time
 from array import array
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from layoutlib import (as_list, net_rule, box_dist, emit, inside_outline, open_pairs, outline_box, pad_box, pad_layers,
-                    plane_nets, r4, read_input, seg_point_dist, seg_seg_dist, track_op)
+from layoutlib import (as_list, wires, net_rule, box_dist, emit, inside_outline, open_pairs, outline_box, pad_box, pad_layers,
+                    pad_seg_gap, plane_nets, r4, read_input, seg_point_dist, seg_seg_dist, track_op)
 
 LAYERS = ("F.Cu", "B.Cu")
 DIRS = ((1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1), (1, -1))
@@ -337,20 +337,17 @@ def violations(board, s) -> set[str]:
             if o is t or o["net"] == t["net"] or t["layer"] not in ls or (not o["net"] and kind != "pad"):
                 continue
             if kind == "pad":
-                edges = [(b[0], b[1], b[2], b[1]), (b[2], b[1], b[2], b[3]), (b[2], b[3], b[0], b[3]), (b[0], b[3], b[0], b[1])]
-                inside = any(box_dist(b, x, y) == 0 for x, y in ((seg[0], seg[1]), (seg[2], seg[3])))
-                d = 0.0 if inside else min(seg_seg_dist(seg, e) for e in edges)
-                gap = d - w
+                gap = pad_seg_gap(o, seg) - w
             elif kind == "via":
                 gap = seg_point_dist(*seg, o["x_mm"], o["y_mm"]) - o["size_mm"] / 2 - w
             else:
                 gap = seg_seg_dist(seg, (o["x1_mm"], o["y1_mm"], o["x2_mm"], o["y2_mm"])) - w - o["width_mm"] / 2
             if gap < cl:
-                # Rip the shorter of two tracks; a pad or via stays.
-                if kind == "track" and math.hypot(o["x2_mm"] - o["x1_mm"], o["y2_mm"] - o["y1_mm"]) < math.hypot(seg[2] - seg[0], seg[3] - seg[1]):
+                # Both tracks of a clash are ripped: which one is wrong cannot be told, and both get routed again.
+                # A pad or via stays.
+                bad.add(t["uuid"])
+                if kind == "track":
                     bad.add(o["uuid"])
-                else:
-                    bad.add(t["uuid"])
     return bad
 
 
@@ -377,7 +374,9 @@ def main() -> int:
     rip_t: set[str] = set()
     rip_v: set[str] = set()
     if repair:
-        rip_t = violations(board, s) - keep_t
+        # Each clashing track goes with the rest of its wire, so no stub is left behind; locked copper stays.
+        rip_t, rip_v = wires(board, violations(board, s) - keep_t)
+        rip_t, rip_v = rip_t - keep_t, rip_v - keep_v
         nets = sorted({t["net"] for t in board["tracks"] if t["uuid"] in rip_t})
     elif scope.get("rip_up"):
         rip_t = {t["uuid"] for t in board["tracks"] if t["net"] in nets} - keep_t

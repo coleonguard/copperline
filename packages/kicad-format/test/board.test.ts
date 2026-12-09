@@ -113,3 +113,12 @@ describe('custom pads', () => {
     expect(p.y_mm).toBeCloseTo(10 - 0.9, 6);
   });
 });
+
+describe('rounded pads', () => {
+  it('carry their corner ratio, so clearances are measured to the real corner', () => {
+    const b = readBoard(fixturePcb());
+    const p = b.footprints.find((f) => f.ref === 'C17')!.pads[0]!;
+    expect(p.shape).toBe('roundrect');
+    expect(p.rr_ratio).toBeGreaterThan(0);
+  });
+});

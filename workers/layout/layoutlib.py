@@ -90,6 +90,35 @@ def pad_box(p) -> tuple[float, float, float, float]:
     return (p["x_mm"] - w / 2, p["y_mm"] - h / 2, p["x_mm"] + w / 2, p["y_mm"] + h / 2)
 
 
+def pad_seg_gap(p, seg) -> float:
+    """Distance from a segment's centre line to a pad's copper (0 when it touches), with the pad's true shape:
+    a circle, an oval (a capsule), a rounded rectangle (KiCad's default 25 % corners) or a rectangle, at any angle."""
+    a = math.radians(p.get("rot_deg", 0))
+    c, s_ = math.cos(a), math.sin(a)
+
+    def local(x, y):  # into the pad's frame, either turning direction gives the same distances for these symmetric shapes
+        dx, dy = x - p["x_mm"], y - p["y_mm"]
+        return dx * c - dy * s_, dx * s_ + dy * c
+
+    ax, ay = local(seg[0], seg[1])
+    bx, by = local(seg[2], seg[3])
+    w, h = p["w_mm"] / 2, p["h_mm"] / 2
+    shape = p.get("shape", "rect")
+    if shape == "circle":
+        return max(0.0, seg_point_dist(ax, ay, bx, by, 0, 0) - w)
+    if shape == "oval":
+        r = min(w, h)
+        core = (-(w - r), 0, w - r, 0) if w >= h else (0, -(h - r), 0, h - r)
+        return max(0.0, seg_seg_dist((ax, ay, bx, by), core) - r)
+    r = p.get("rr_ratio", 0.25) * 2 * min(w, h) if shape == "roundrect" else 0.0
+    iw, ih = w - r, h - r
+    box = (-iw, -ih, iw, ih)
+    if box_dist(box, ax, ay) == 0 or box_dist(box, bx, by) == 0:
+        return 0.0
+    edges = [(-iw, -ih, iw, -ih), (iw, -ih, iw, ih), (iw, ih, -iw, ih), (-iw, ih, -iw, -ih)]
+    return max(0.0, min(seg_seg_dist((ax, ay, bx, by), e) for e in edges) - r)
+
+
 def box_dist(b, px, py) -> float:
     dx = max(b[0] - px, 0, px - b[2])
     dy = max(b[1] - py, 0, py - b[3])
@@ -150,6 +179,55 @@ def pad_key(f, k: int) -> str:
     p = f["pads"][k]
     same = [i for i, q in enumerate(f["pads"]) if q["number"] == p["number"]]
     return f"{f['ref']}.{p['number']}" + (f"#{same.index(k) + 1}" if len(same) > 1 else "")
+
+
+def wires(board, track_ids: set) -> tuple[set, set]:
+    """The wires the given tracks belong to: walked end to end along their net's tracks and vias, stopping at a pad
+    or at a junction (an end that meets two or more other pieces). Ripping a wire whole leaves no stub behind,
+    and ripping only up to a junction leaves the rest of the net as it was."""
+    by_uuid = {t["uuid"]: t for t in board["tracks"]}
+    ends = lambda t: ((t["x1_mm"], t["y1_mm"]), (t["x2_mm"], t["y2_mm"]))
+    seg = lambda t: (t["x1_mm"], t["y1_mm"], t["x2_mm"], t["y2_mm"])
+    pads = [p for f in board["footprints"] for p in f["pads"]]
+
+    def on_pad(net, layer, x, y):
+        return any(p["net"] == net and layer in pad_layers(p) and pad_seg_gap(p, (x, y, x, y)) == 0 for p in pads)
+
+    def at(t, x, y):
+        """Other pieces of t's net touching the point (x, y) of t."""
+        tol = t["width_mm"] / 2
+        ts = [u for u in board["tracks"] if u is not t and u["net"] == t["net"] and u["layer"] == t["layer"]
+              and seg_point_dist(*seg(u), x, y) <= tol + u["width_mm"] / 2 - 1e-9]
+        vs = [v for v in board["vias"] if v["net"] == t["net"] and math.hypot(x - v["x_mm"], y - v["y_mm"]) <= v["size_mm"] / 2]
+        return ts, vs
+
+    out_t, out_v = set(), set()
+    todo = [by_uuid[u] for u in track_ids if u in by_uuid]
+    while todo:
+        t = todo.pop()
+        if t["uuid"] in out_t:
+            continue
+        out_t.add(t["uuid"])
+        # Tracks that end on t's middle lose their anchor with it.
+        todo += [u for u in board["tracks"] if u is not t and u["net"] == t["net"] and u["layer"] == t["layer"] and u["uuid"] not in out_t
+                 and any(seg_point_dist(*seg(t), x, y) <= t["width_mm"] / 2 and min(math.hypot(x - ex, y - ey) for ex, ey in ends(t)) > t["width_mm"] / 2
+                         for x, y in ends(u))]
+        for x, y in ends(t):
+            if on_pad(t["net"], t["layer"], x, y):
+                continue
+            ts, vs = at(t, x, y)
+            if len(ts) + len(vs) != 1:
+                continue  # a loose end, or a junction
+            if ts:
+                todo.append(ts[0])
+                continue
+            v = vs[0]
+            joined = [u for u in board["tracks"] if u is not t and u["net"] == v["net"]
+                      and any(math.hypot(ex - v["x_mm"], ey - v["y_mm"]) <= v["size_mm"] / 2 for ex, ey in ends(u))]
+            if len(joined) <= 1:
+                out_v.add(v["uuid"])
+                todo += joined
+    return out_t, out_v
 
 
 def islands(board, net: str, tracks=None, vias=None) -> list[list[tuple[str, dict]]]:

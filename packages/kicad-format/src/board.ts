@@ -7,6 +7,8 @@ export interface Layer { id: number; name: string; kind: 'signal' | 'power' | 'm
 export interface Pad {
   number: string; net: string; x_mm: number; y_mm: number; w_mm: number; h_mm: number;
   rot_deg: number; shape: string; layers: string[]; drill_mm?: number;
+  /** A rounded rectangle's corner radius as a fraction of its shorter side. */
+  rr_ratio?: number;
 }
 export interface Footprint {
   uuid: string; ref: string; value: string; layer: 'F.Cu' | 'B.Cu';
@@ -150,6 +152,7 @@ function readFootprint(fp: SList): Footprint {
       number: atomValue(p.items[1]!), net: arg(p, 'net') ?? '', x_mm, y_mm, w_mm: w, h_mm: h, rot_deg: prot,
       shape: atomValue(p.items[3]!), layers: strings(child(p, 'layers')),
       ...(drillNums[0] ? { drill_mm: Number(atomValue(drillNums[0])) } : {}),
+      ...(arg(p, 'roundrect_rratio') ? { rr_ratio: Number(arg(p, 'roundrect_rratio')) } : {}),
     };
   });
   const refNode = children(fp, 'property').find((p) => atomValue(p.items[1]!) === 'Reference');

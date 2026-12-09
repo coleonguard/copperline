@@ -84,6 +84,57 @@ class Route(unittest.TestCase):
         self.assertEqual(violations(done, S), set())
         self.assertEqual(len(islands(done, "A")), 1)
 
+    def test_a_track_past_the_corner_of_a_round_pad_is_not_a_violation(self):
+        # A diagonal track 0.2 mm off a 1.7 mm round pad's rim passes inside its bounding square's corner.
+        rp = part("TP1", 10, 5, [{**pad(1, "B", 10, 5, w=1.7, h=1.7), "shape": "circle"}])
+        b = two_resistors([rp])
+        r, d = 0.85, 0.85 + 0.2 + 0.125  # rim, clearance, half the track
+        c = d / math.sqrt(2)
+        b["tracks"] = [{"uuid": "t", "x1_mm": 10 + c - 2, "y1_mm": 5 + c + 2, "x2_mm": 10 + c + 2, "y2_mm": 5 + c - 2, "width_mm": 0.25, "layer": "F.Cu", "net": "A"}]
+        self.assertEqual(violations(b, S), set())
+        # ... and the same track through the rim is one.
+        b["tracks"][0] = {**b["tracks"][0], "x1_mm": 10 - 2, "y1_mm": 5 + 2.5, "x2_mm": 10 + 2, "y2_mm": 5 - 1.5}
+        self.assertEqual(violations(b, S), {"t"})
+
+    def test_a_track_past_the_end_of_an_oval_or_the_corner_of_a_rounded_pad_is_not_a_violation(self):
+        ov = part("J1", 10, 5, [{**pad(1, "B", 10, 5, w=1.0, h=2.0), "shape": "oval"}])
+        b = two_resistors([ov])
+        # Past the top end cap (centre 10, 5.5, radius 0.5), on the diagonal: 0.2 mm clear of the cap.
+        c = (0.5 + 0.2 + 0.125 + 0.01) / math.sqrt(2)
+        b["tracks"] = [{"uuid": "t", "x1_mm": 10 + c - 2, "y1_mm": 4.5 - c - 2, "x2_mm": 10 + c + 2, "y2_mm": 4.5 - c + 2, "width_mm": 0.25, "layer": "F.Cu", "net": "A"}]
+        self.assertEqual(violations(b, S), set())
+
+    def test_both_tracks_of_a_crossing_are_ripped(self):
+        long_ = {"uuid": "long", "x1_mm": 3, "y1_mm": 5, "x2_mm": 17, "y2_mm": 5, "width_mm": 0.25, "layer": "F.Cu", "net": "A"}
+        short = {"uuid": "short", "x1_mm": 10, "y1_mm": 4, "x2_mm": 10, "y2_mm": 6, "width_mm": 0.25, "layer": "F.Cu", "net": "B"}
+        b = two_resistors()
+        b["tracks"] = [long_, short]
+        self.assertEqual(violations(b, S), {"long", "short"})
+
+    def test_repair_leaves_no_piece_of_a_wire_behind(self):
+        # A wire from R1.1 to R2.1 in three pieces; a B track crosses the middle piece.
+        wire = [{"uuid": "a1", "x1_mm": 2, "y1_mm": 3, "x2_mm": 6, "y2_mm": 3, "width_mm": 0.25, "layer": "F.Cu", "net": "A"},
+                {"uuid": "a2", "x1_mm": 6, "y1_mm": 3, "x2_mm": 14, "y2_mm": 3, "width_mm": 0.25, "layer": "F.Cu", "net": "A"},
+                {"uuid": "a3", "x1_mm": 14, "y1_mm": 3, "x2_mm": 18, "y2_mm": 3, "width_mm": 0.25, "layer": "F.Cu", "net": "A"}]
+        cross = {"uuid": "b1", "x1_mm": 10, "y1_mm": 2, "x2_mm": 10, "y2_mm": 4, "width_mm": 0.25, "layer": "F.Cu", "net": "B"}
+        b = two_resistors()
+        b["tracks"] = wire + [cross]
+        _, res = run("route.py", {"board": b, "settings": S}, "--repair")
+        gone = {o["uuid"] for o in res["ops"] if o["kind"] == "delete_track"}
+        self.assertTrue({"a1", "a2", "a3", "b1"} <= gone, gone)
+        done = apply(b, res["ops"])
+        self.assertEqual(violations(done, S), set())
+        self.assertEqual(len(islands(done, "A")), 1)
+
+    def test_a_wire_ends_at_a_junction(self):
+        from layoutlib import wires
+        # A T: R1.1 -> junction (10, 3) -> R2.1, and a branch from the junction down to R3.1.
+        t = lambda u, x1, y1, x2, y2: {"uuid": u, "x1_mm": x1, "y1_mm": y1, "x2_mm": x2, "y2_mm": y2, "width_mm": 0.25, "layer": "F.Cu", "net": "A"}
+        b = two_resistors([part("R3", 10, 8, [pad(1, "A", 10, 8)])])
+        b["tracks"] = [t("l1", 2, 3, 6, 3), t("l2", 6, 3, 10, 3), t("r", 10, 3, 18, 3), t("d", 10, 3, 10, 8)]
+        self.assertEqual(wires(b, {"l1"}), ({"l1", "l2"}, set()))
+        self.assertEqual(wires(b, {"d"}), ({"d"}, set()))
+
     def test_no_part_of_a_track_enters_a_keepout_that_forbids_tracks(self):
         # A keep-out strip whose edge lies just beside the straight path: the track's edge, not only its centre, stays out.
         ko = {"uuid": "k", "net": "", "layer": "F.Cu", "layers": ["F.Cu", "B.Cu"], "outline": [[4, 3.05], [16, 3.05], [16, 4], [4, 4]],
