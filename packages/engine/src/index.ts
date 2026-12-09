@@ -3,3 +3,4 @@ export * from './events.js';
 export * from './policy.js';
 export * from './project.js';
 export { describeOp, applyOps } from './ops.js';
+export * from './watcher.js';

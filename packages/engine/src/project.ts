@@ -8,6 +8,7 @@ import { HISTORY_FILE, readHistory, writeHistory } from './history.js';
 import { applyOps } from './ops.js';
 import { decide } from './policy.js';
 import { Queue } from './queue.js';
+import { watchDesignFiles } from './watcher.js';
 import type { Author, Change, EngineEvent, Mode, Op } from './types.js';
 
 export const AGENT_TRAILER = (name: string): string => `Co-Authored-By: ${name} (via Copperline) <noreply@copperline.invalid>`;
@@ -18,6 +19,7 @@ export class Project {
   protected changes: Change[];
   protected currentBoard: Board;
   private currentMode: Mode = 'watch';
+  private outside: Change | undefined;
 
   protected constructor(readonly dir: string, readonly pcbFile: string, changes: Change[], board: Board, protected readonly clock: () => number) {
     this.changes = changes;
@@ -71,6 +73,50 @@ export class Project {
       const change = this.find(id);
       if (change.state !== 'proposed' && change.state !== 'out_of_date') throw new Error(`change ${id} is ${change.state}, not proposed`);
       return this.record({ ...change, state: 'rejected', ...(reason ? { reason } : {}) });
+    });
+  }
+
+  /** The edit made outside the studio that is waiting to be adopted, if any. */
+  pendingOutside(): Change | undefined { return this.outside; }
+
+  /** Start noticing edits made outside the studio (KiCad, an editor, git). Returns a stop function. */
+  watch(): () => void {
+    return watchDesignFiles(this.dir, () => { void this.queue.run(() => this.checkOutside()); });
+  }
+
+  /** Look for design files the studio did not write; announce them once as an outside change. */
+  async checkOutside(): Promise<Change | undefined> {
+    const dirty = await dirtyDesignFiles(this.dir);
+    if (!dirty.length) { this.outside = undefined; return undefined; }
+    if (!this.outside) {
+      this.outside = { id: 'outside-' + randomUUID().slice(0, 6), author: { kind: 'outside' }, ops: [], summary: 'Edited outside the studio',
+        state: 'proposed', base_commit: await headCommit(this.dir), created_ms: this.clock() };
+      this.events.emit({ type: 'change', change: this.outside });
+    }
+    return this.outside;
+  }
+
+  /** Commit the outside edits as they are; proposals made against the old version become out of date. */
+  adoptOutside(): Promise<Change> {
+    return this.queue.run(async () => {
+      const dirty = await dirtyDesignFiles(this.dir);
+      if (!dirty.length) throw new Error('no outside edits to adopt');
+      const change: Change = { ...(this.outside ?? { id: 'outside-' + randomUUID().slice(0, 6), author: { kind: 'outside' } as const, ops: [],
+        summary: 'Edited outside the studio', base_commit: await headCommit(this.dir), created_ms: this.clock() }), state: 'applied' };
+      this.outside = undefined;
+      for (const c of this.changes) {
+        if (c.state === 'proposed') {
+          Object.assign(c, { state: 'out_of_date', reason: 'the board changed outside the studio' });
+          this.events.emit({ type: 'change', change: c });
+        }
+      }
+      this.changes.push(change);
+      writeHistory(this.dir, this.changes);
+      change.commit = await commit(this.dir, [...dirty, HISTORY_FILE], `${change.summary}\n\nCopperline-Change: ${change.id}`);
+      this.currentBoard = readBoard(this.readPcb());
+      this.events.emit({ type: 'change', change });
+      this.events.emit({ type: 'board', board: this.currentBoard });
+      return change;
     });
   }
 
