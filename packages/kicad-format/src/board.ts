@@ -11,7 +11,12 @@ export interface Pad {
 export interface Footprint {
   uuid: string; ref: string; value: string; layer: 'F.Cu' | 'B.Cu';
   x_mm: number; y_mm: number; rot_deg: number; locked: boolean; courtyard: Pt[]; pads: Pad[];
+  /** Where the reference is printed, in board coordinates. */
+  ref_text?: RefText;
 }
+export interface RefText { x_mm: number; y_mm: number; rot_deg: number; layer: string; size_mm: number; hidden: boolean }
+/** A rectangle drawn by a layout job, in a KiCad group named by its tag. */
+export interface Mark { tag: string; layer: string; x0_mm: number; y0_mm: number; x1_mm: number; y1_mm: number; label?: string }
 export interface Track { uuid: string; x1_mm: number; y1_mm: number; x2_mm: number; y2_mm: number; width_mm: number; layer: string; net: string }
 export interface Via { uuid: string; x_mm: number; y_mm: number; size_mm: number; drill_mm: number; layers: string[]; net: string }
 /** What a keep-out rule area allows (true) or forbids (false). */
@@ -28,7 +33,7 @@ export interface Zone {
 }
 export interface Board {
   layers: Layer[]; outline: Segment[]; footprints: Footprint[]; tracks: Track[];
-  vias: Via[]; zones: Zone[]; nets: string[];
+  vias: Via[]; zones: Zone[]; nets: string[]; marks: Mark[];
 }
 
 const num = (s: string | undefined, fallback = 0): number => (s === undefined ? fallback : Number(s));
@@ -114,6 +119,15 @@ function readFootprint(fp: SList): Footprint {
       ...(drillNums[0] ? { drill_mm: Number(atomValue(drillNums[0])) } : {}),
     };
   });
+  const refNode = children(fp, 'property').find((p) => atomValue(p.items[1]!) === 'Reference');
+  let ref_text: RefText | undefined;
+  if (refNode) {
+    const [lx = 0, ly = 0, lrot = 0] = at(refNode, 'at');
+    const [x_mm, y_mm] = place([lx, ly]);
+    const size = child(child(child(refNode, 'effects') ?? refNode, 'font') ?? refNode, 'size');
+    const hidden = arg(refNode, 'hide') === 'yes' || arg(child(refNode, 'effects') ?? refNode, 'hide') === 'yes';
+    ref_text = { x_mm, y_mm, rot_deg: lrot, layer: arg(refNode, 'layer') ?? '', size_mm: size ? Number(atomValue(size.items[1]!)) : 1, hidden };
+  }
   const crt = fp.items.filter((x): x is SList => x.kind === 'list' && /^fp_/.test(head(x) ?? '') && /CrtYd$/.test(arg(x, 'layer') ?? ''));
   const local = crt.flatMap(shapePoints);
   let courtyard: Pt[];
@@ -132,7 +146,7 @@ function readFootprint(fp: SList): Footprint {
   const locked = fp.items.some((x) => x.kind === 'atom' && x.text === 'locked') || (lockedAttr ? arg(fp, 'locked') !== 'no' : false);
   return {
     uuid: arg(fp, 'uuid') ?? '', ref: props['Reference'] ?? '', value: props['Value'] ?? '',
-    layer: (arg(fp, 'layer') as 'F.Cu' | 'B.Cu') ?? 'F.Cu', x_mm: fx, y_mm: fy, rot_deg: frot, locked, courtyard, pads,
+    layer: (arg(fp, 'layer') as 'F.Cu' | 'B.Cu') ?? 'F.Cu', x_mm: fx, y_mm: fy, rot_deg: frot, locked, courtyard, pads, ...(ref_text ? { ref_text } : {}),
   };
 }
 
@@ -175,5 +189,22 @@ export function readBoard(text: string): Board {
   ];
   const nets = new Set<string>();
   for (const n of [...footprints.flatMap((f) => f.pads.map((p) => p.net)), ...tracks.map((t) => t.net), ...vias.map((v) => v.net), ...zones.map((z) => z.net)]) if (n) nets.add(n);
-  return { layers, outline, footprints, tracks, vias, zones, nets: [...nets].sort() };
+  return { layers, outline, footprints, tracks, vias, zones, nets: [...nets].sort(), marks: readMarks(root) };
+}
+
+/** Rectangles in named groups, each labelled by a text drawn inside it. */
+function readMarks(root: SList): Mark[] {
+  const byUuid = new Map(root.items.filter((x): x is SList => x.kind === 'list' && /^gr_/.test(head(x) ?? '')).map((g) => [arg(g, 'uuid') ?? '', g]));
+  return children(root, 'group').flatMap((grp) => {
+    const tag = atomValue(grp.items[1]!);
+    const members = strings(child(grp, 'members')).map((u) => byUuid.get(u)).filter((g): g is SList => !!g);
+    const texts = members.filter((g) => head(g) === 'gr_text').map((g) => ({ text: atomValue(g.items[1]!), at: at(g, 'at') }));
+    return members.filter((g) => head(g) === 'gr_rect').map((g) => {
+      const [ax = 0, ay = 0] = at(g, 'start');
+      const [bx = 0, by = 0] = at(g, 'end');
+      const [x0_mm, x1_mm, y0_mm, y1_mm] = [Math.min(ax, bx), Math.max(ax, bx), Math.min(ay, by), Math.max(ay, by)];
+      const label = texts.find((t) => t.at[0]! >= x0_mm && t.at[0]! <= x1_mm && t.at[1]! >= y0_mm && t.at[1]! <= y1_mm)?.text;
+      return { tag, layer: arg(g, 'layer') ?? '', x0_mm, y0_mm, x1_mm, y1_mm, ...(label !== undefined ? { label } : {}) };
+    });
+  });
 }

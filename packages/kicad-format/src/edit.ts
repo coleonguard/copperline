@@ -1,6 +1,6 @@
 /** Minimal-diff edits to .kicad_pcb text: splice changed s-expressions in place, never reformat the file. */
 import { randomUUID } from 'node:crypto';
-import { readBoard, type Track } from './board.js';
+import { readBoard, rotate, type Mark, type Track, type Via } from './board.js';
 import { arg, atomValue, child, children, head, parse, quote, type SList } from './sexpr.js';
 
 export class EditError extends Error {
@@ -94,4 +94,104 @@ export function addTrack(text: string, t: Omit<Track, 'uuid'> & { uuid?: string 
   ].join('\n');
   const at = segs.length ? segs[segs.length - 1]!.end : root.end - 1;
   return { text: apply(text, [{ start: at, end: at, text: (segs.length ? '\n' : '') + block + (segs.length ? '' : '\n') }]), uuid };
+}
+
+/** Remove a node with the whitespace and line break before it, the exact inverse of `insertAfter`. */
+function removal(text: string, node: { start: number; end: number }): Splice {
+  let start = node.start;
+  while (start > 0 && /[ \t]/.test(text[start - 1]!)) start--;
+  if (text[start - 1] === '\n') start--;
+  return { start, end: node.end, text: '' };
+}
+/** Insert top-level blocks after the last node of a kind (or the last top-level item). */
+function insertAfter(root: SList, kinds: string[], blocks: string[]): Splice {
+  const items = root.items.filter((x): x is SList => x.kind === 'list');
+  const same = items.filter((x) => kinds.includes(head(x) ?? ''));
+  const at = (same.length ? same[same.length - 1]! : items[items.length - 1]!).end;
+  return { start: at, end: at, text: blocks.map((b) => '\n' + b).join('') };
+}
+
+export function addVia(text: string, v: Omit<Via, 'uuid' | 'layers'> & { uuid?: string; layers?: string[] }): { text: string; uuid: string } {
+  const board = readBoard(text);
+  if (!board.nets.includes(v.net)) throw new EditError('bad_net', `unknown net: ${v.net}`);
+  const uuid = v.uuid ?? randomUUID();
+  const layers = v.layers ?? ['F.Cu', 'B.Cu'];
+  const block = ['\t(via', `\t\t(at ${fmt(v.x_mm)} ${fmt(v.y_mm)})`, `\t\t(size ${fmt(v.size_mm)})`, `\t\t(drill ${fmt(v.drill_mm)})`,
+    `\t\t(layers ${layers.map(quote).join(' ')})`, `\t\t(net ${quote(v.net)})`, `\t\t(uuid ${quote(uuid)})`, '\t)'].join('\n');
+  return { text: apply(text, [insertAfter(parse(text), ['via', 'segment'], [block])]), uuid };
+}
+
+export function deleteVia(text: string, uuid: string): string {
+  const via = children(parse(text), 'via').find((s) => arg(s, 'uuid') === uuid);
+  if (!via) throw new EditError('not_found', `via not found: ${uuid}`);
+  return apply(text, [removal(text, via)]);
+}
+
+/** Put a part's reference at a board position, optionally on another layer (e.g. F.Fab when there is no room on the silkscreen). */
+export function moveRefText(text: string, ref: string, x_mm: number, y_mm: number, layer?: string): string {
+  const fp = findFootprint(parse(text), ref);
+  const prop = children(fp, 'property').find((p) => atomValue(p.items[1]!) === 'Reference');
+  const a = prop && child(prop, 'at');
+  const fat = child(fp, 'at');
+  if (!prop || !a || !fat) throw new EditError('not_found', `${ref} has no reference text`);
+  const [fx = 0, fy = 0, frot = 0] = nums(fat);
+  const [, , rot = 0] = nums(a);
+  const [lx, ly] = rotate([x_mm - fx, y_mm - fy], -frot);
+  const splices: Splice[] = [{ start: a.start, end: a.end, text: `(at ${fmt(lx)} ${fmt(ly)} ${fmt(rot)})` }];
+  const l = child(prop, 'layer');
+  if (layer && l) splices.push({ start: l.start, end: l.end, text: `(layer ${quote(layer)})` });
+  return apply(text, splices);
+}
+
+/** Replace every drawing in the group named `tag` with these rectangles (and their labels). Empty removes the group. */
+export function setMarks(text: string, tag: string, layer: string, rects: Omit<Mark, 'tag' | 'layer'>[]): string {
+  const root = parse(text);
+  const old = children(root, 'group').filter((g) => atomValue(g.items[1]!) === tag);
+  const members = new Set(old.flatMap((g) => strings(child(g, 'members'))));
+  const splices = [...old, ...root.items.filter((x): x is SList => x.kind === 'list' && /^gr_/.test(head(x) ?? '') && members.has(arg(x, 'uuid') ?? ''))]
+    .map((n) => removal(text, n));
+  if (rects.length) {
+    const ids: string[] = [];
+    const blocks = rects.flatMap((r) => {
+      const id = randomUUID();
+      ids.push(id);
+      const out = [['\t(gr_rect', `\t\t(start ${fmt(r.x0_mm)} ${fmt(r.y0_mm)})`, `\t\t(end ${fmt(r.x1_mm)} ${fmt(r.y1_mm)})`,
+        '\t\t(stroke\n\t\t\t(width 0.1)\n\t\t\t(type default)\n\t\t)', '\t\t(fill no)', `\t\t(layer ${quote(layer)})`, `\t\t(uuid ${quote(id)})`, '\t)'].join('\n')];
+      if (r.label) {
+        const tid = randomUUID();
+        ids.push(tid);
+        out.push([`\t(gr_text ${quote(r.label)}`, `\t\t(at ${fmt((r.x0_mm + r.x1_mm) / 2)} ${fmt((r.y0_mm + r.y1_mm) / 2)} 0)`, `\t\t(layer ${quote(layer)})`,
+          `\t\t(uuid ${quote(tid)})`, '\t\t(effects\n\t\t\t(font\n\t\t\t\t(size 0.8 0.8)\n\t\t\t\t(thickness 0.12)\n\t\t\t)\n\t\t)', '\t)'].join('\n'));
+      }
+      return out;
+    });
+    blocks.push([`\t(group ${quote(tag)}`, `\t\t(uuid ${quote(randomUUID())})`, `\t\t(members ${ids.map(quote).join(' ')})`, '\t)'].join('\n'));
+    const at = root.items.filter((x): x is SList => x.kind === 'list').pop()!.end;
+    splices.push({ start: at, end: at, text: blocks.map((b) => '\n' + b).join('') });
+  }
+  return apply(text, splices);
+}
+const strings = (l: SList | undefined): string[] => (l ? l.items.slice(1).map(atomValue) : []);
+
+/** Add tracks and vias in one pass (a routing result): one parse, one splice each, checked against the board once. */
+export function addBulk(text: string, tracks: (Omit<Track, 'uuid'> & { uuid?: string })[], vias: (Omit<Via, 'uuid' | 'layers'> & { uuid?: string; layers?: string[] })[]): string {
+  const board = readBoard(text);
+  const copper = new Set(board.layers.filter((l) => l.name.endsWith('.Cu')).map((l) => l.name));
+  const nets = new Set(board.nets);
+  for (const t of tracks) {
+    if (!copper.has(t.layer)) throw new EditError('bad_layer', `not a copper layer: ${t.layer}`);
+    if (!nets.has(t.net)) throw new EditError('bad_net', `unknown net: ${t.net}`);
+  }
+  for (const v of vias) if (!nets.has(v.net)) throw new EditError('bad_net', `unknown net: ${v.net}`);
+  const root = parse(text);
+  const segBlocks = tracks.map((t) => ['\t(segment', `\t\t(start ${fmt(t.x1_mm)} ${fmt(t.y1_mm)})`, `\t\t(end ${fmt(t.x2_mm)} ${fmt(t.y2_mm)})`,
+    `\t\t(width ${fmt(t.width_mm)})`, `\t\t(layer ${quote(t.layer)})`, `\t\t(net ${quote(t.net)})`, `\t\t(uuid ${quote(t.uuid ?? randomUUID())})`, '\t)'].join('\n'));
+  const viaBlocks = vias.map((v) => ['\t(via', `\t\t(at ${fmt(v.x_mm)} ${fmt(v.y_mm)})`, `\t\t(size ${fmt(v.size_mm)})`, `\t\t(drill ${fmt(v.drill_mm)})`,
+    `\t\t(layers ${(v.layers ?? ['F.Cu', 'B.Cu']).map(quote).join(' ')})`, `\t\t(net ${quote(v.net)})`, `\t\t(uuid ${quote(v.uuid ?? randomUUID())})`, '\t)'].join('\n'));
+  const splices: Splice[] = [];
+  if (segBlocks.length) splices.push(insertAfter(root, ['segment'], segBlocks));
+  if (viaBlocks.length) splices.push(insertAfter(root, ['via', 'segment'], viaBlocks));
+  // Both may land after the last segment: vias go after the new tracks.
+  if (splices.length === 2 && splices[0]!.start === splices[1]!.start) return apply(text, [{ ...splices[0]!, text: splices[0]!.text + splices[1]!.text }]);
+  return apply(text, splices);
 }

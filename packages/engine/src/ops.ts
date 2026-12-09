@@ -1,9 +1,25 @@
-import { addTrack, deleteTrack, moveFootprint, setFootprintLocked } from '@copperline/kicad-format';
+import { addBulk, addTrack, addVia, deleteTrack, deleteVia, moveFootprint, moveRefText, setFootprintLocked, setMarks } from '@copperline/kicad-format';
 import type { Op } from './types.js';
 
 /** Apply ops in order to board text. Throws EditError when an op no longer fits the board. */
 export function applyOps(text: string, ops: Op[]): string {
-  return ops.reduce((t, op) => {
+  // Runs of added tracks and vias (a routing result) go in one pass; one parse per op would take minutes on a big board.
+  const groups: (Op | Op[])[] = [];
+  for (const op of ops) {
+    const last = groups[groups.length - 1];
+    if (op.kind === 'add_track' || op.kind === 'add_via') Array.isArray(last) ? last.push(op) : groups.push([op]);
+    else groups.push(op);
+  }
+  return groups.reduce<string>((t, g) => {
+    if (!Array.isArray(g)) return applyOne(t, g);
+    if (g.length === 1) return applyOne(t, g[0]!);
+    const strip = <T extends { kind: string }>({ kind: _k, ...rest }: T) => rest;
+    return addBulk(t, g.flatMap((o) => (o.kind === 'add_track' ? [strip(o)] : [])), g.flatMap((o) => (o.kind === 'add_via' ? [strip(o)] : [])));
+  }, text);
+}
+
+function applyOne(text: string, op: Op): string {
+  return [op].reduce((t, op) => {
     switch (op.kind) {
       case 'move_part': return moveFootprint(t, op.ref, op.x_mm, op.y_mm, op.rot_deg);
       case 'delete_track': return deleteTrack(t, op.uuid);
@@ -12,6 +28,10 @@ export function applyOps(text: string, ops: Op[]): string {
         return addTrack(t, track).text;
       }
       case 'set_lock': return setFootprintLocked(t, op.ref, op.locked);
+      case 'add_via': { const { kind: _k, ...v } = op; return addVia(t, v).text; }
+      case 'delete_via': return deleteVia(t, op.uuid);
+      case 'move_ref_text': return moveRefText(t, op.ref, op.x_mm, op.y_mm, op.layer);
+      case 'set_marks': return setMarks(t, op.tag, op.layer, op.rects);
     }
   }, text);
 }
@@ -22,5 +42,9 @@ export function describeOp(op: Op): string {
     case 'delete_track': return `Delete track ${op.uuid.slice(0, 8)}`;
     case 'add_track': return `Add ${op.width_mm} mm track on ${op.layer}, net ${op.net}`;
     case 'set_lock': return `${op.locked ? 'Lock' : 'Unlock'} ${op.ref}`;
+    case 'add_via': return `Add via at (${op.x_mm.toFixed(2)}, ${op.y_mm.toFixed(2)}) mm, net ${op.net}`;
+    case 'delete_via': return `Delete via ${op.uuid.slice(0, 8)}`;
+    case 'move_ref_text': return `Move ${op.ref} reference${op.layer ? ` to ${op.layer}` : ''}`;
+    case 'set_marks': return `Draw ${op.rects.length} ${op.tag} mark(s) on ${op.layer}`;
   }
 }

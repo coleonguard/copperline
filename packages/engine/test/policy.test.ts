@@ -35,4 +35,9 @@ describe('decide', () => {
   it('proposes agent lock changes', () => {
     expect(decide(agent, [{ kind: 'set_lock', ref: 'U6', locked: false }], 'watch', lockedBoard)).toBe('propose');
   });
+  it('applies agent via edits like track edits, and proposes silk and marks that are not about a locked part', () => {
+    expect(decide(agent, [{ kind: 'add_via', x_mm: 1, y_mm: 1, size_mm: 0.6, drill_mm: 0.3, net: 'GND' }], 'watch', board)).toBe('apply');
+    expect(decide(agent, [{ kind: 'move_ref_text', ref: 'U6', x_mm: 1, y_mm: 1 }], 'watch', board)).toBe('propose');
+    expect(decide(agent, [{ kind: 'set_marks', tag: 't', layer: 'Eco1.User', rects: [] }], 'watch', board)).toBe('propose');
+  });
 });

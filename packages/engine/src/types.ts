@@ -5,7 +5,13 @@ export type Op =
   | { kind: 'move_part'; ref: string; x_mm: number; y_mm: number; rot_deg: number }
   | { kind: 'delete_track'; uuid: string }
   | { kind: 'add_track'; x1_mm: number; y1_mm: number; x2_mm: number; y2_mm: number; width_mm: number; layer: string; net: string }
-  | { kind: 'set_lock'; ref: string; locked: boolean };
+  | { kind: 'set_lock'; ref: string; locked: boolean }
+  | { kind: 'add_via'; x_mm: number; y_mm: number; size_mm: number; drill_mm: number; net: string }
+  | { kind: 'delete_via'; uuid: string }
+  /** Where a part's reference is printed; layer moves it (e.g. to F.Fab when the silkscreen has no room). */
+  | { kind: 'move_ref_text'; ref: string; x_mm: number; y_mm: number; layer?: string }
+  /** Replace the drawings tagged `tag` (housing and keep-out marks) with these rectangles. */
+  | { kind: 'set_marks'; tag: string; layer: string; rects: { x0_mm: number; y0_mm: number; x1_mm: number; y1_mm: number; label?: string }[] };
 export type Mode = 'watch' | 'takeover';
 export type ChangeState = 'proposed' | 'applied' | 'rejected' | 'out_of_date';
 export interface Change {

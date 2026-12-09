@@ -17,6 +17,16 @@ export function touchesLocked(op: Op, board: Board): boolean {
     }
     case 'add_track':
       return locked.some((f) => onPad(f, op.x1_mm, op.y1_mm) || onPad(f, op.x2_mm, op.y2_mm));
+    case 'add_via':
+      return locked.some((f) => onPad(f, op.x_mm, op.y_mm));
+    case 'delete_via': {
+      const v = board.vias.find((x) => x.uuid === op.uuid);
+      return !!v && locked.some((f) => onPad(f, v.x_mm, v.y_mm));
+    }
+    case 'move_ref_text':
+      return locked.some((f) => f.ref === op.ref);
+    case 'set_marks':
+      return false;
   }
 }
 
@@ -27,7 +37,7 @@ export function touchesLocked(op: Op, board: Board): boolean {
 export function decide(author: Author, ops: Op[], mode: Mode, board: Board): 'apply' | 'propose' {
   if (author.kind !== 'agent') return 'apply';
   if (mode === 'takeover') return 'propose';
-  if (ops.some((op) => op.kind === 'move_part' || op.kind === 'set_lock')) return 'propose';
+  if (ops.some((op) => op.kind === 'move_part' || op.kind === 'set_lock' || op.kind === 'move_ref_text' || op.kind === 'set_marks')) return 'propose';
   if (ops.some((op) => touchesLocked(op, board))) return 'propose';
   return 'apply';
 }
