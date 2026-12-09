@@ -90,9 +90,9 @@ test('results as pictures, on the board, and the board in 3D', async ({ page }) 
 
   // DRC after a bad move: every finding ringed on the board, the chosen one strong.
   await page.getByRole('tab', { name: 'Layout' }).click();
-  const st = (await studio.call('/api/state')) as { board: { footprints: { ref: string; x_mm: number; y_mm: number; rot_deg: number }[] } };
+  const st = (await studio.read('state')) as { board: { footprints: { ref: string; x_mm: number; y_mm: number; rot_deg: number }[] } };
   const u6 = st.board.footprints.find((f) => f.ref === 'U6')!;
-  await studio.call('/api/ops', { author: { kind: 'person' }, ops: [{ kind: 'move_part', ref: 'U6', x_mm: u6.x_mm - 3, y_mm: u6.y_mm, rot_deg: u6.rot_deg }], summary: 'Move U6 3 mm left' });
+  await studio.act('move_part', { ref: 'U6', x_mm: u6.x_mm - 3, y_mm: u6.y_mm, rot_deg: u6.rot_deg, summary: 'Move U6 3 mm left' });
   await expect(page.locator('.cell', { hasText: 'DRC' }).locator('.verdict')).toHaveText(/fail/, { timeout: 60_000 });
   await page.locator('.cell', { hasText: 'DRC' }).click();
   await page.locator('.findings-list .finding').nth(2).click();

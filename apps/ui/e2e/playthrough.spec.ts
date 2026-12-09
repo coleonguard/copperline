@@ -11,7 +11,7 @@ let studio: Awaited<ReturnType<typeof serveFixture>>;
 test.beforeAll(async () => { studio = await serveFixture(4399); });
 test.afterAll(() => studio?.close());
 
-const AGENT = { kind: 'agent', name: 'Claude Code' };
+const AGENT = 'Claude Code';
 type Fp = { ref: string; x_mm: number; y_mm: number; rot_deg: number };
 type Thread = { id: string; anchor: unknown; messages: { id: string; text: string; actions: { label: string; change_id?: string; chosen?: boolean }[] }[] };
 const shot = (page: Page, name: string) => page.waitForTimeout(900).then(() => page.screenshot({ path: join(SHOTS, `${name}.png`) }));
@@ -19,7 +19,7 @@ const shot = (page: Page, name: string) => page.waitForTimeout(900).then(() => p
 /** Screen position of a board point, using the same fit as the board view (36 px padding, centred). */
 async function boardPoint(page: Page, x_mm: number, y_mm: number) {
   const box = (await page.locator('.board-canvas').boundingBox())!;
-  const st = (await studio.call('/api/state')) as { board: { outline: { a: [number, number]; b: [number, number] }[] } };
+  const st = (await studio.read('state')) as { board: { outline: { a: [number, number]; b: [number, number] }[] } };
   const pts = st.board.outline.flatMap((s) => [s.a, s.b]);
   const xs = pts.map((p) => p[0]); const ys = pts.map((p) => p[1]);
   const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
@@ -33,11 +33,11 @@ test('comment on a part, choose the agent’s fix, chat, open results, export fo
   page.on('dialog', (d) => void d.accept());
   // The agent starts listening, as Claude Code does after "work with me in Copperline".
   let after = 0;
-  const listen = () => studio.call(`/api/activity?after=${after}&wait_ms=30000`) as Promise<{ seq: number; activity: { kind: string; thread?: string; text?: string }[] }>;
+  const listen = () => studio.read('wait_for_activity', { after, timeout_s: 30 }, AGENT) as Promise<{ next_after: number; activity: { kind: string; thread?: string; text?: string }[] }>;
   let heard = listen();
   // Claude Code loops on wait_for_activity; keep one long poll open the whole time so the studio shows it listening.
   let stop = false;
-  void (async () => { while (!stop) await studio.call('/api/activity?after=999999&wait_ms=20000').catch(() => undefined); })();
+  void (async () => { while (!stop) await studio.read('wait_for_activity', { after: 999999, timeout_s: 20 }, AGENT).catch(() => undefined); })();
 
   await page.goto(`${studio.url}/?token=${studio.token}`);
   await expect(page.locator('.board-canvas[data-ready="true"]')).toBeAttached();
@@ -46,7 +46,7 @@ test('comment on a part, choose the agent’s fix, chat, open results, export fo
   await shot(page, '01-studio');
 
   // 1. Comment on U6: press C, click the part, type.
-  const st = (await studio.call('/api/state')) as { board: { footprints: Fp[] } };
+  const st = (await studio.read('state')) as { board: { footprints: Fp[] } };
   const u6 = st.board.footprints.find((f) => f.ref === 'U6')!;
   await page.keyboard.press('c');
   const at = await boardPoint(page, u6.x_mm, u6.y_mm);
@@ -62,14 +62,14 @@ test('comment on a part, choose the agent’s fix, chat, open results, export fo
   // 2. The agent hears it and answers with three buttons.
   let got = await heard;
   expect(got.activity[0]).toMatchObject({ kind: 'message', text: expect.stringContaining('Is U6 too close') });
-  after = got.seq;
+  after = got.next_after;
   const tid = got.activity[0]!.thread!;
-  await studio.call('/api/focus', { note: 'Measuring U6 to J9', ref: 'U6' });
-  await studio.call(`/api/threads/${tid}/messages`, { author: AGENT, text: 'Yes: its courtyard overlaps J9 by about 0.4 mm. Three options:', actions: [
-    { label: 'Move 3 mm left', summary: 'Move U6 3 mm left, clear of J9', ops: [{ kind: 'move_part', ref: 'U6', x_mm: u6.x_mm - 3, y_mm: u6.y_mm, rot_deg: u6.rot_deg }] },
-    { label: 'Rotate 90°', summary: 'Rotate U6 90°', ops: [{ kind: 'move_part', ref: 'U6', x_mm: u6.x_mm, y_mm: u6.y_mm, rot_deg: (u6.rot_deg + 90) % 360 }] },
+  await studio.act('set_focus', { note: 'Measuring U6 to J9', address: 'part:U6' }, AGENT);
+  await studio.act('reply', { thread_id: tid, text: 'Yes: its courtyard overlaps [J9](cl:part:J9) by about 0.4 mm. Three options:', actions: [
+    { label: 'Move 3 mm left', summary: 'Move U6 3 mm left, clear of J9', action: 'move_part', args: { ref: 'U6', x_mm: u6.x_mm - 3, y_mm: u6.y_mm, rot_deg: u6.rot_deg } },
+    { label: 'Rotate 90°', summary: 'Rotate U6 90°', action: 'move_part', args: { ref: 'U6', x_mm: u6.x_mm, y_mm: u6.y_mm, rot_deg: (u6.rot_deg + 90) % 360 } },
     { label: 'Keep as is' },
-  ] });
+  ] }, AGENT);
   await expect(card.getByRole('button', { name: 'Move 3 mm left' })).toBeVisible();
   await shot(page, '03-agent-offers-choices');
 
@@ -79,9 +79,9 @@ test('comment on a part, choose the agent’s fix, chat, open results, export fo
   await expect(card.getByRole('button', { name: /Move 3 mm left/ })).toHaveAttribute('aria-pressed', 'true');
   got = await heard;
   expect(got.activity.map((a) => a.kind)).toContain('accepted');
-  after = got.seq;
+  after = got.next_after;
   expect(studio.git('log', '-1', '--format=%B')).toMatch(/Move U6 3 mm left[\s\S]*Co-Authored-By: Claude Code \(via Copperline\)/);
-  await studio.call(`/api/threads/${tid}/messages`, { author: AGENT, text: 'Moved. Its tracks now need rerouting: DRC lists them. I can reroute next.' });
+  await studio.act('reply', { thread_id: tid, text: 'Moved. Its tracks now need rerouting: [DRC](cl:check:drc) lists them. I can reroute next.' }, AGENT);
   await shot(page, '04-choice-applied');
   await page.keyboard.press('Escape');
 
@@ -91,11 +91,11 @@ test('comment on a part, choose the agent’s fix, chat, open results, export fo
   await compose.fill('Can you get this ready for JLCPCB?');
   await compose.press('Enter');
   got = await heard;
-  after = got.seq;
+  after = got.next_after;
   const general = got.activity[0]!.thread!;
-  await studio.call(`/api/threads/${general}/messages`, { author: AGENT,
-    text: 'Stock covers 5 boards, but DRC fails until U6 is rerouted. Look at DRC first, or export anyway?', actions: [{ label: 'Check DRC first' }, { label: 'Export anyway' }] });
-  await studio.call('/api/focus', { note: 'Parts list', check: 'stock' });
+  await studio.act('reply', { thread_id: general,
+    text: 'Stock covers 5 boards, but DRC fails until U6 is rerouted. Look at DRC first, or export anyway?', actions: [{ label: 'Check DRC first', action: 'open_check', args: { check: 'drc' } }, { label: 'Export anyway' }] }, AGENT);
+  await studio.act('open_check', { check: 'stock' }, AGENT);
   await expect(page.locator('.drawer')).toContainText('LCSC');
   await shot(page, '05-chat-and-parts');
 
@@ -103,8 +103,8 @@ test('comment on a part, choose the agent’s fix, chat, open results, export fo
   heard = listen();
   await page.getByRole('button', { name: 'Check DRC first' }).click();
   got = await heard;
-  after = got.seq;
-  await page.getByRole('tab', { name: /DRC/ }).click();
+  after = got.next_after;
+  // The button carried a view action: the DRC results open on their own.
   await expect(page.getByRole('tab', { name: /DRC/ })).toHaveAttribute('aria-selected', 'true');
   await shot(page, '06-drc-details');
 

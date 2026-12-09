@@ -1,4 +1,5 @@
-import type { Board3dInfo, Anchor, Author, Change, EvidenceView, FabExport, Mode, Op, StreamEvent, StudioSnapshot, Thread } from './types';
+import { decl } from '@copperline/agent-api';
+import type { Board3dInfo, Anchor, Change, EvidenceView, FabExport, Mode, ScreenContext, StreamEvent, StudioSnapshot, Thread } from './types';
 
 const KEY = 'copperline-token';
 
@@ -27,23 +28,36 @@ async function call<T>(path: string, body?: unknown): Promise<T> {
   return (res.headers.get('content-type') ?? '').includes('json') ? ((await res.json()) as T) : ((await res.text()) as T);
 }
 
+/**
+ * Everything the UI does goes through the same declared capabilities an agent uses, so a new capability is one
+ * declaration and one handler, and the UI never has a private way in.
+ */
+export function act<T = unknown>(name: string, args: Record<string, unknown> = {}): Promise<T> {
+  const d = decl(name);
+  if (!d) throw new Error(`no capability ${name}`);
+  return call<T>(`/api/${d.kind === 'read' ? 'read' : 'do'}/${name}`, args);
+}
+
 export const api = {
-  state: () => call<StudioSnapshot>('/api/state'),
-  ops: (author: Author, ops: Op[], summary: string) => call<Change>('/api/ops', { author, ops, summary }),
-  accept: (id: string) => call<Change>(`/api/changes/${id}/accept`, {}),
-  reject: (id: string, reason?: string) => call<Change>(`/api/changes/${id}/reject`, reason ? { reason } : {}),
-  adopt: () => call<Change>('/api/outside/adopt', {}),
-  mode: (mode: Mode) => call<{ mode: Mode }>('/api/mode', { mode }),
-  runChecks: (only?: string[]) => call<EvidenceView[]>('/api/checks/run', only ? { only } : {}),
+  state: () => act<StudioSnapshot>('state'),
+  accept: (id: string) => act<Change>('accept', { id }),
+  reject: (id: string, reason?: string) => act<Change>('reject', { id, ...(reason ? { reason } : {}) }),
+  adopt: () => act<Change>('adopt_outside'),
+  mode: (mode: Mode) => act<{ mode: Mode }>('set_mode', { mode }),
+  setLock: (ref: string, locked: boolean) => act<Change>('set_lock', { ref, locked, summary: `${locked ? 'Lock' : 'Unlock'} ${ref}` }),
+  runChecks: (only?: string[]) => act<EvidenceView[]>('run_checks', only ? { only } : {}),
+  comment: (anchor: Anchor, text: string, context?: ScreenContext, at?: { x_mm: number; y_mm: number }) =>
+    act<Thread>('person_comment', { anchor, text, ...(context ? { context } : {}), ...(at ? { at } : {}) }),
+  say: (thread: string, text: string, context?: ScreenContext) => act<Thread>('person_say', { thread_id: thread, text, ...(context ? { context } : {}) }),
+  act: (thread: string, message: string, index: number) => act<Thread>('press', { thread_id: thread, message_id: message, index }),
+  resolve: (thread: string, resolved: boolean) => act<Thread>('person_resolve', { thread_id: thread, resolved }),
+  exportFab: (force: boolean) => act<FabExport>('export_fab', { force }),
+  refreshStock: () => act<{ parts: number; missing: string[]; checked: string }>('refresh_stock'),
+  reportView: (context: ScreenContext) => act('report_view', { context }),
+  // Files, not capabilities: pictures and models the views draw.
   schematic: () => call<string>('/api/schematic.svg'),
   board3d: () => call<Board3dInfo>('/api/3d'),
   partModel: (url: string) => call<{ obj: string; mtl: string }>(url),
-  comment: (anchor: Anchor, text: string) => call<Thread>('/api/threads', { author: { kind: 'person' }, anchor, text }),
-  say: (thread: string, text: string) => call<Thread>(`/api/threads/${thread}/messages`, { author: { kind: 'person' }, text }),
-  act: (thread: string, message: string, index: number) => call<Thread>(`/api/threads/${thread}/act`, { message, index }),
-  resolve: (thread: string, resolved: boolean) => call<Thread>(`/api/threads/${thread}/resolve`, { resolved }),
-  exportFab: (force: boolean) => call<FabExport>('/api/export', { force }),
-  refreshStock: () => call<{ parts: number; missing: string[]; checked: string }>('/api/stock/refresh', {}),
   /** A download URL carries the token, since a plain link cannot send headers. */
   download: (path: string) => `${path}?token=${encodeURIComponent(token())}`,
 };

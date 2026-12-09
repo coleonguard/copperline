@@ -226,3 +226,17 @@ button { font: inherit; color: inherit; }
 .field-legend .ends span { white-space: nowrap; }
 .field-legend .field-note { margin: 2px 0 0; }
 .field-legend .lvl-labels span.low { top: 15px; }
+
+/* ---- Agents: links in messages, presence, connect ---- */
+.cl-link { background: none; border: 0; padding: 0; font: inherit; color: #ECECEC; text-decoration: underline; text-decoration-color: #4A4E54; text-underline-offset: 2px; cursor: pointer; }
+.cl-link:hover { text-decoration-color: #ECECEC; }
+.agents { display: inline-flex; gap: 6px; align-items: center; }
+.agent-chip { border: 1px solid #26292D; border-radius: 999px; padding: 2px 8px; font: 500 11px Inter, sans-serif; color: #9A9EA5; }
+.connect { position: fixed; top: 60px; right: 20px; width: 440px; max-height: calc(100vh - 80px); overflow: auto; z-index: 40; background: #0D0E10; border: 1px solid #26292D; border-radius: 10px; padding: 16px; display: flex; flex-direction: column; gap: 14px; }
+.connect h3 { margin: 0; font: 600 13px Inter, sans-serif; }
+.connect .sess { display: flex; flex-direction: column; gap: 6px; padding: 10px 0; border-top: 1px solid #16181B; }
+.connect .grants { display: flex; flex-wrap: wrap; gap: 6px 12px; font: 400 12px Inter, sans-serif; color: #9A9EA5; }
+.connect .grants label { display: inline-flex; gap: 4px; align-items: center; }
+.connect pre { margin: 0; padding: 8px; background: #08090A; border: 1px solid #16181B; border-radius: 6px; font: 400 11px 'JetBrains Mono', monospace; white-space: pre-wrap; word-break: break-all; color: #ECECEC; }
+.connect input[type=text] { background: #08090A; border: 1px solid #26292D; border-radius: 6px; color: #ECECEC; padding: 6px 8px; font: 400 12px Inter, sans-serif; }
+.snapshot .layer-rail, .snapshot .comment-btn, .snapshot .tb.fit { display: none; }

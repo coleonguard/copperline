@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { authorTag } from '../describe';
 import type { Board, Thread } from '../types';
 import { anchorLabel } from './anchor';
+import { RichText } from './RichText';
 
 const ease = [0.2, 0.8, 0.2, 1] as const;
 
@@ -39,12 +40,12 @@ export function Messages({ thread, onAct }: { thread: Thread; onAct: Props['onAc
         return (
           <li key={m.id}>
             <span className="who dim mono">{m.author.kind === 'person' ? 'You' : m.author.kind === 'agent' ? m.author.name : authorTag(m.author)}</span>
-            {m.text ? <p>{m.text}</p> : null}
+            {m.text ? <p><RichText text={m.text} /></p> : null}
             {m.actions.length ? (
               <div className="choices">
                 {m.actions.map((a, i) => (
                   <button key={i} className={`choice${a.chosen ? ' chosen' : ''}`} aria-pressed={!!a.chosen} disabled={answered && !a.chosen}
-                    title={a.change_id ? 'Applies the proposed change' : 'Sends this answer'}
+                    title={a.change_id ? 'Applies the proposed change' : a.action ? 'Shows it here, and tells the agent' : 'Sends this answer'}
                     onClick={() => !answered && onAct(thread.id, m.id, i)}>
                     {a.chosen ? '✓ ' : ''}{a.label}
                   </button>

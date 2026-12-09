@@ -1,22 +1,52 @@
-import type { Anchor, Board, Pt } from '../types';
+import { parseAddress } from '@copperline/agent-api';
+import type { Anchor, Board, Pt, Thread } from '../types';
 
-/** Where on the board a thread's pin sits, or null when it has no place (general chat, or its part is gone). */
-export function anchorPoint(anchor: Anchor, board: Board | null): Pt | null {
-  if (!anchor) return null;
-  if ('x_mm' in anchor && typeof anchor.x_mm === 'number' && typeof anchor.y_mm === 'number') return [anchor.x_mm, anchor.y_mm];
-  if ('ref' in anchor && anchor.ref) {
-    const f = board?.footprints.find((x) => x.ref === anchor.ref);
-    return f ? [f.x_mm, f.y_mm] : null;
+/** The address of what is under a click: a part, or the spot itself. */
+export const pointAnchor = (x_mm: number, y_mm: number): string => `point:${Math.round(x_mm * 100) / 100},${Math.round(y_mm * 100) / 100}`;
+
+/**
+ * Where on the board a thread's pin sits, or null when it has no place (general chat, or what it points at is
+ * gone and it never had a place of its own). A part follows the part; anything else stays where it was pinned.
+ */
+export function anchorPoint(anchor: Anchor, board: Board | null, at?: Thread['at']): Pt | null {
+  const a = anchor ? parseAddress(anchor) : null;
+  if (a?.kind === 'part' || a?.kind === 'pad') {
+    const f = board?.footprints.find((x) => x.ref === a.id.split('/')[0]);
+    if (f) return [f.x_mm, f.y_mm];
   }
-  return null;
+  if (a?.kind === 'point') {
+    const [x, y] = a.id.split(',').map(Number);
+    if (Number.isFinite(x) && Number.isFinite(y)) return [x!, y!];
+  }
+  return at ? [at.x_mm, at.y_mm] : null;
 }
+
+export const threadPoint = (t: Thread, board: Board | null): Pt | null => anchorPoint(t.anchor, board, t.at);
 
 export function anchorLabel(anchor: Anchor, board: Board | null): string {
-  if (!anchor) return 'Conversation';
-  if ('check' in anchor) return `${anchor.check.toUpperCase()} finding ${anchor.item + 1}`;
-  if ('ref' in anchor) {
-    const f = board?.footprints.find((x) => x.ref === anchor.ref);
-    return f ? `${f.ref} · ${f.value}` : anchor.ref;
+  const a = anchor ? parseAddress(anchor) : null;
+  if (!a) return 'Conversation';
+  switch (a.kind) {
+    case 'part': {
+      const f = board?.footprints.find((x) => x.ref === a.id);
+      return f ? `${f.ref} · ${f.value}` : a.id;
+    }
+    case 'point': {
+      const [x, y] = a.id.split(',').map(Number);
+      return `${x!.toFixed(1)}, ${y!.toFixed(1)} mm`;
+    }
+    case 'finding': {
+      const [check, ...key] = a.id.split('/');
+      return `${check!.toUpperCase()}: ${key.join('/').replace(/-/g, ' ')}`;
+    }
+    case 'check': return `${a.id.toUpperCase()} results`;
+    case 'net': return `Net ${a.id}`;
+    default: return anchor!;
   }
-  return `${anchor.x_mm.toFixed(1)}, ${anchor.y_mm.toFixed(1)} mm`;
 }
+
+/** The part an anchor names, if any. */
+export const anchorRef = (anchor: Anchor): string | undefined => {
+  const a = anchor ? parseAddress(anchor) : null;
+  return a?.kind === 'part' ? a.id : a?.kind === 'pad' ? a.id.split('/')[0] : undefined;
+};

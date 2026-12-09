@@ -20,6 +20,7 @@
     "three": "^0.181.2"
   },
   "devDependencies": {
+    "@copperline/agent-api": "workspace:*",
     "@copperline/checks": "workspace:*",
     "@copperline/engine": "workspace:*",
     "@copperline/kicad-format": "workspace:*",

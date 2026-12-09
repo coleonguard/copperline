@@ -145,6 +145,18 @@ export class BoardScene {
     this.viewChanged();
   }
 
+  /** Show exactly this board rectangle (mm), as large as fits. */
+  fitRect(x0: number, y0: number, x1: number, y1: number): void {
+    if (!this.ready) return;
+    this.userMoved = true;
+    const { width, height } = this.app.screen;
+    const s = Math.min(width / (Math.abs(x1 - x0) || 1), height / (Math.abs(y1 - y0) || 1));
+    const [lx, ly] = [Math.min(x0, x1), Math.min(y0, y1)];
+    this.world.scale.set(s);
+    this.world.position.set((width - Math.abs(x1 - x0) * s) / 2 - lx * s, (height - Math.abs(y1 - y0) * s) / 2 - ly * s);
+    this.viewChanged();
+  }
+
   zoomAt(sx: number, sy: number, factor: number): void {
     this.userMoved = true;
     const [bx, by] = this.toBoard(sx, sy);

@@ -19,14 +19,16 @@ const asked = thread({ messages: [
 
 describe('anchors', () => {
   it('places a thread on its part, point or finding', () => {
-    expect(anchorPoint({ ref: 'U6' }, board)).toEqual([190, 120]);
-    expect(anchorPoint({ x_mm: 1, y_mm: 2 }, board)).toEqual([1, 2]);
-    expect(anchorPoint({ check: 'drc', item: 0, x_mm: 5, y_mm: 6 }, board)).toEqual([5, 6]);
-    expect(anchorPoint({ check: 'drc', item: 0, ref: 'U6' }, board)).toEqual([190, 120]);
+    expect(anchorPoint('part:U6', board)).toEqual([190, 120]);
+    expect(anchorPoint('point:1,2', board)).toEqual([1, 2]);
+    expect(anchorPoint('finding:drc/clearance-u6', board, { x_mm: 5, y_mm: 6 })).toEqual([5, 6]);
     expect(anchorPoint(null, board)).toBeNull();
-    expect(anchorPoint({ ref: 'GONE' }, board)).toBeNull();
-    expect(anchorLabel({ ref: 'U6' }, board)).toBe('U6 · LIS2DW12');
-    expect(anchorLabel({ check: 'drc', item: 2 }, board)).toBe('DRC finding 3');
+    expect(anchorPoint('part:GONE', board)).toBeNull();
+    // A pin whose part is gone stays where it was pinned.
+    expect(anchorPoint('part:GONE', board, { x_mm: 3, y_mm: 4 })).toEqual([3, 4]);
+    expect(anchorLabel('part:U6', board)).toBe('U6 · LIS2DW12');
+    expect(anchorLabel('finding:drc/clearance-u6-j9', board)).toBe('DRC: clearance u6 j9');
+    expect(anchorLabel('point:1.25,2', board)).toBe('1.3, 2.0 mm');
     expect(anchorLabel(null, board)).toBe('Conversation');
   });
 });

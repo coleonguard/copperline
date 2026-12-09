@@ -13,6 +13,6 @@ export const change = (over: Partial<Change>): Change => ({
 
 import type { Thread } from '../src/types';
 export const thread = (over: Partial<Thread>): Thread => ({
-  id: 't1', anchor: { ref: 'U6' }, resolved: false, created_ms: 2000,
+  id: 't1', anchor: 'part:U6', resolved: false, created_ms: 2000,
   messages: [{ id: 'm1', author: { kind: 'person' }, text: 'Too close to J9?', at_ms: 2000, actions: [] }], ...over,
 });

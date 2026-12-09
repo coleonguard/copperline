@@ -1,3 +1,4 @@
+import { pointAnchor } from '../threads/anchor';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import type { Focus } from '../store';
 import type { Anchor, Board, Change, Pt, Selection } from '../types';
@@ -22,15 +23,18 @@ interface Props {
   overlay?: (at: (p: Pt) => Pt) => ReactNode;
   /** Centre the view here (a new object each time). */
   goTo?: { x_mm: number; y_mm: number } | null;
+  /** A board rectangle [x0, y0, x1, y1] in mm to show, instead of the whole board. */
+  region?: [number, number, number, number];
   /** What the open results drawer shows on the board. */
   marks?: Marks;
 }
 
-export function BoardView({ board, layer, selection, proposals, focus, onSelect, onLayer, commentMode = false, onPlace, onCommentMode, overlay, goTo, marks = NO_MARKS }: Props) {
+export function BoardView({ board, layer, selection, proposals, focus, onSelect, onLayer, commentMode = false, onPlace, onCommentMode, overlay, goTo, marks = NO_MARKS, region }: Props) {
   const [, setViewTick] = useState(0);
   const mode = useRef({ commentMode, onPlace });
   mode.current = { commentMode, onPlace };
   const host = useRef<HTMLDivElement>(null);
+  const regionRef = useRef<Props['region']>(undefined);
   const scene = useRef<BoardScene | null>(null);
   const latest = useRef({ board, layer, selection, proposals, focus, marks });
   latest.current = { board, layer, selection, proposals, focus, marks };
@@ -47,6 +51,7 @@ export function BoardView({ board, layer, selection, proposals, focus, onSelect,
       s.setProposals(l.proposals);
       s.setFocus(l.focus);
       s.setMarks(l.marks);
+      if (regionRef.current) s.fitRect(...regionRef.current);
       host.current?.setAttribute('data-ready', 'true');
     });
     // Pixi's resizeTo only listens to the window; panes resize on their own (split view).
@@ -64,6 +69,9 @@ export function BoardView({ board, layer, selection, proposals, focus, onSelect,
   useEffect(() => { scene.current?.setFocus(focus); }, [focus]);
   useEffect(() => { scene.current?.setMarks(marks); host.current?.setAttribute('data-marks', String(marks.rings.length + marks.parts.length + marks.nets.length)); host.current?.setAttribute('data-field', marks.field?.f.kind ?? ''); }, [marks]);
   useEffect(() => { if (goTo) scene.current?.centerOn(goTo.x_mm, goTo.y_mm); }, [goTo]);
+  const regionKey = region?.join(',');
+  regionRef.current = region;
+  useEffect(() => { if (region && board) scene.current?.fitRect(...region); }, [regionKey, board, marks]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const el = host.current!;
@@ -95,7 +103,7 @@ export function BoardView({ board, layer, selection, proposals, focus, onSelect,
         const hit = hitTest(latest.current.board, bx, by, latest.current.layer);
         if (mode.current.commentMode && mode.current.onPlace) {
           // Anchor to the part under the click, otherwise to the spot.
-          mode.current.onPlace(hit?.kind === 'part' ? { ref: hit.ref } : { x_mm: Math.round(bx * 100) / 100, y_mm: Math.round(by * 100) / 100 });
+          mode.current.onPlace(hit?.kind === 'part' ? `part:${hit.ref}` : pointAnchor(bx, by));
         } else onSelectRef.current(hit);
       }
       drag = null;

@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useReducer } from 'react';
+import { useCallback, useEffect, useReducer, useRef } from 'react';
 import { api, connect } from './api';
-import type { Anchor, Board, Change, EvidenceView, Mode, Selection, StreamEvent, StudioSnapshot, Thread } from './types';
+import type { Anchor, Board, Change, EvidenceView, Mode, Presence, ScreenContext, Selection, StreamEvent, StudioSnapshot, Thread } from './types';
 
-export interface Focus { note: string; ref?: string; x_mm?: number; y_mm?: number; check?: string; item?: number; at_ms: number }
+export type View = 'layout' | 'schematic' | 'split' | '3d';
+
+export interface Focus { note: string; by?: string; address?: string; ref?: string; x_mm?: number; y_mm?: number; check?: string; item?: number; finding?: string; layer?: string; select?: string[]; at_ms: number }
 /** The open results drawer: a check, and optionally one finding in it. */
 export type Drawer = { check: string; item?: number } | null;
 export interface State {
@@ -25,7 +27,10 @@ export interface State {
   openThread: string | null;
   commentMode: boolean;
   /** A new comment being written, before it is sent. */
-  draft: { anchor: Anchor } | null;
+  draft: { anchor: Anchor; at?: { x_mm: number; y_mm: number } } | null;
+  view: View;
+  /** Agents seen in the last few minutes. */
+  agents: Presence[];
 }
 export type Action =
   | { type: 'loaded'; state: StudioSnapshot }
@@ -37,13 +42,34 @@ export type Action =
   | { type: 'drawer'; drawer: Drawer }
   | { type: 'openThread'; id: string | null }
   | { type: 'commentMode'; on: boolean }
-  | { type: 'draft'; draft: { anchor: Anchor } | null };
+  | { type: 'draft'; draft: { anchor: Anchor } | null }
+  | { type: 'view'; view: View };
 
 export const initial: State = {
   loaded: false, connected: false, error: null, project: null, mode: 'watch', board: null, prevBoard: null,
   history: [], outside: null, evidence: [], focus: null, selection: null, layer: 'all',
-  threads: [], listening: false, drawer: null, openThread: null, commentMode: false, draft: null,
+  threads: [], listening: false, drawer: null, openThread: null, commentMode: false, draft: null, view: 'layout', agents: [],
 };
+
+/** What a selection is called in the agent API. */
+export function selectionAddress(sel: Selection): string[] {
+  if (!sel) return [];
+  return [sel.kind === 'part' ? `part:${sel.ref}` : sel.kind === 'net' ? `net:${sel.name}` : `track:${sel.uuid}`];
+}
+
+/** A selection from an address, where the UI can select that kind of thing. */
+export function addressSelection(address: string | undefined): Selection | undefined {
+  const m = address ? /^(part|net|track):(.+?)(@.*)?$/.exec(address) : null;
+  if (!m) return undefined;
+  return m[1] === 'part' ? { kind: 'part', ref: m[2]! } : m[1] === 'net' ? { kind: 'net', name: m[2]! } : { kind: 'track', uuid: m[2]! };
+}
+
+/** What the person has on screen, sent with their messages so the agent knows what "this" is. */
+export const screenContext = (s: State): ScreenContext => ({
+  view: s.view, layer: s.layer, selection: selectionAddress(s.selection), ...(s.drawer ? { drawer: s.drawer.check } : {}),
+});
+
+const LAYERS: Record<string, string> = { all: 'all', top: 'F.Cu', bottom: 'B.Cu' };
 
 function upsert(history: Change[], c: Change): Change[] {
   const i = history.findIndex((x) => x.id === c.id);
@@ -56,7 +82,7 @@ function upsert(history: Change[], c: Change): Change[] {
 export function reduce(s: State, a: Action): State {
   switch (a.type) {
     case 'loaded': {
-      const { project, mode, board, history, outside, evidence: snap, threads, listening } = a.state;
+      const { project, mode, board, history, outside, evidence: snap, threads, listening, agents } = a.state;
       // Snapshots can arrive after live events that are newer (two loads in flight, or an event between the
       // snapshot being built and delivered). Per check, keep the later run; on a tie keep the stale view, so an
       // old verdict is never shown as current again.
@@ -66,7 +92,7 @@ export function reduce(s: State, a: Action): State {
         if (cur.ran_ms !== v.ran_ms) return cur.ran_ms > v.ran_ms ? cur : v;
         return cur.stale ? cur : v;
       });
-      return { ...s, loaded: true, project, mode, board, prevBoard: s.board, history, outside, evidence, threads: threads ?? [], listening: !!listening };
+      return { ...s, loaded: true, project, mode, board, prevBoard: s.board, history, outside, evidence, threads: threads ?? [], listening: !!listening, agents: agents ?? s.agents };
     }
     case 'drawer': return { ...s, drawer: a.drawer };
     case 'openThread': return { ...s, openThread: a.id, draft: null, commentMode: false };
@@ -76,6 +102,7 @@ export function reduce(s: State, a: Action): State {
     case 'error': return { ...s, error: a.error };
     case 'select': return { ...s, selection: a.selection };
     case 'layer': return { ...s, layer: a.layer };
+    case 'view': return { ...s, view: a.view };
     case 'event': {
       const e = a.event;
       switch (e.type) {
@@ -87,10 +114,16 @@ export function reduce(s: State, a: Action): State {
         case 'mode': return { ...s, mode: e.mode };
         case 'focus': {
           const { type: _t, ...f } = e;
-          const drawer = f.check ? { check: f.check, ...(f.item !== undefined ? { item: f.item } : {}) } : s.drawer;
-          return { ...s, focus: { ...f, at_ms: a.now_ms ?? Date.now() }, drawer };
+          // An agent's view action: open a check (at a finding, by its key), show a layer, select something.
+          const byKey = f.check && f.finding ? s.evidence.find((v) => v.check === f.check)?.items.findIndex((i) => i.key === f.finding) : undefined;
+          const item = f.item ?? (byKey !== undefined && byKey >= 0 ? byKey : undefined);
+          const drawer = f.check ? { check: f.check, ...(item !== undefined ? { item } : {}) } : s.drawer;
+          const layer = f.layer ? LAYERS[f.layer] ?? s.layer : s.layer;
+          const selection = addressSelection(f.select?.[0] ?? f.address) ?? s.selection;
+          return { ...s, focus: { ...f, at_ms: a.now_ms ?? Date.now() }, drawer, layer, selection };
         }
         case 'listening': return { ...s, listening: e.listening };
+        case 'presence': return { ...s, agents: e.agents };
         case 'thread': {
           const i = s.threads.findIndex((t) => t.id === e.thread.id);
           const threads = [...s.threads];
@@ -111,7 +144,7 @@ export function reduce(s: State, a: Action): State {
   return s;
 }
 
-export function useStudio() {
+export function useStudio(opts: { passive?: boolean } = {}) {
   const [state, dispatch] = useReducer(reduce, initial);
   const load = useCallback(() => {
     api.state().then((st) => dispatch({ type: 'loaded', state: st }), (e: Error) => dispatch({ type: 'error', error: e.message }));
@@ -123,6 +156,16 @@ export function useStudio() {
       if (connected) load(); // catch up on anything missed while disconnected
     });
   }, [load]);
+  // Tell agents with see_my_view what the person is looking at, at most every 1.5 s and only once it settles.
+  const lastView = useRef('');
+  useEffect(() => {
+    if (opts.passive || !state.loaded || !state.connected) return;
+    const ctx = screenContext(state);
+    const key = JSON.stringify(ctx);
+    if (key === lastView.current) return;
+    const t = setTimeout(() => { lastView.current = key; api.reportView(ctx).catch(() => undefined); }, 1500);
+    return () => clearTimeout(t);
+  }, [state.loaded, state.connected, state.view, state.layer, state.selection, state.drawer]); // eslint-disable-line react-hooks/exhaustive-deps
   const guard = (p: Promise<unknown>): void => { p.then(() => dispatch({ type: 'error', error: null }), (e: Error) => dispatch({ type: 'error', error: e.message })); };
   return {
     state,
@@ -133,7 +176,8 @@ export function useStudio() {
     adopt: () => guard(api.adopt()),
     takeOver: () => guard(api.mode('takeover')),
     handBack: () => guard(api.mode('watch')),
-    setLock: (ref: string, locked: boolean) => guard(api.ops({ kind: 'person' }, [{ kind: 'set_lock', ref, locked }], `${locked ? 'Lock' : 'Unlock'} ${ref}`)),
+    setLock: (ref: string, locked: boolean) => guard(api.setLock(ref, locked)),
+    setView: (view: View) => dispatch({ type: 'view', view }),
     runChecks: () => guard(api.runChecks()),
     dismissError: () => dispatch({ type: 'error', error: null }),
     setDrawer: (drawer: Drawer) => dispatch({ type: 'drawer', drawer }),
@@ -142,18 +186,35 @@ export function useStudio() {
     startDraft: (anchor: Anchor) => dispatch({ type: 'draft', draft: { anchor } }),
     cancelDraft: () => dispatch({ type: 'draft', draft: null }),
     /** Starts a thread (or continues the general one when anchor is null and one is open). */
-    comment: async (anchor: Anchor, text: string): Promise<void> => {
+    comment: async (anchor: Anchor, text: string, at?: { x_mm: number; y_mm: number }): Promise<void> => {
       try {
         const general = anchor === null ? state.threads.find((t) => t.anchor === null && !t.resolved) : undefined;
-        const t = general ? await api.say(general.id, text) : await api.comment(anchor, text);
+        const context = screenContext(state);
+        const t = general ? await api.say(general.id, text, context) : await api.comment(anchor, text, context, at);
         dispatch({ type: 'event', event: { type: 'thread', thread: t } });
         if (anchor !== null) dispatch({ type: 'openThread', id: t.id });
         dispatch({ type: 'error', error: null });
       } catch (e) { dispatch({ type: 'error', error: (e as Error).message }); }
     },
-    say: (thread: string, text: string) => guard(api.say(thread, text)),
-    act: (thread: string, message: string, index: number) => guard(api.act(thread, message, index)),
+    say: (thread: string, text: string) => guard(api.say(thread, text, screenContext(state))),
+    act: (thread: string, message: string, index: number) => {
+      // A view button (open a check, show a layer…) also does its thing here, on the person's screen.
+      const b = state.threads.find((t) => t.id === thread)?.messages.find((m) => m.id === message)?.actions[index];
+      if (b?.action) applyView(b.action, b.args ?? {}, (event) => dispatch({ type: 'event', event }));
+      guard(api.act(thread, message, index));
+    },
     resolve: (thread: string, resolved: boolean) => guard(api.resolve(thread, resolved)),
   };
 }
 export type Studio = ReturnType<typeof useStudio>;
+
+/** A view action from an agent's button, applied as the focus event an agent's own call would send. */
+export function applyView(action: string, args: Record<string, unknown>, emit: (e: StreamEvent) => void): void {
+  const str = (v: unknown) => (typeof v === 'string' ? v : undefined);
+  switch (action) {
+    case 'open_check': emit({ type: 'focus', note: `Opened ${String(args.check)}`, check: String(args.check), ...(str(args.finding) ? { finding: str(args.finding)! } : {}) }); break;
+    case 'set_layer': emit({ type: 'focus', note: `Showing ${String(args.layer)} copper`, layer: args.layer as 'all' }); break;
+    case 'select': emit({ type: 'focus', note: 'Selected', select: (args.addresses as string[]) ?? [] }); break;
+    case 'set_focus': emit({ type: 'focus', note: str(args.note) ?? '', ...(str(args.address) ? { address: str(args.address)! } : {}), ...(str(args.ref) ? { ref: str(args.ref)! } : {}) }); break;
+  }
+}

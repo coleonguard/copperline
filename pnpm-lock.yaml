@@ -42,6 +42,9 @@ importers:
         specifier: ^0.181.2
         version: 0.181.2
     devDependencies:
+      '@copperline/agent-api':
+        specifier: workspace:*
+        version: link:../../packages/agent-api
       '@copperline/checks':
         specifier: workspace:*
         version: link:../../packages/checks

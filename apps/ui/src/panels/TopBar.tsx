@@ -1,4 +1,4 @@
-import type { Change, Mode } from '../types';
+import type { Change, Mode, Presence } from '../types';
 import type { Focus } from '../store';
 
 interface Props {
@@ -12,9 +12,11 @@ interface Props {
   onHandBack: () => void;
   listening?: boolean;
   agentName?: string | null;
+  agents?: Presence[];
+  onConnect?: () => void;
 }
 
-export function TopBar({ project, mode, focus, history, connected, now_ms, onTakeOver, onHandBack, listening = false, agentName }: Props) {
+export function TopBar({ project, mode, focus, history, connected, now_ms, onTakeOver, onHandBack, listening = false, agentName, agents = [], onConnect }: Props) {
   const agent = history.find((c) => c.author.kind === 'agent')?.author;
   const known = agentName ?? (agent?.kind === 'agent' ? agent.name : null);
   const name = known ?? 'Agent';
@@ -30,6 +32,13 @@ export function TopBar({ project, mode, focus, history, connected, now_ms, onTak
         <span className={`dot${(active || listening) && connected ? ' breath' : ''}${connected ? '' : ' off'}`} />
         <span className="status-text">{status}</span>
       </span>
+      {agents.length ? (
+        <span className="agents" aria-label="Agents connected">
+          {agents.slice(0, 3).map((a) => <span key={a.name} className="agent-chip" title={a.focus ? `Last: ${a.focus}` : undefined}>{a.name}</span>)}
+          {agents.length > 3 ? <span className="dim">+{agents.length - 3}</span> : null}
+        </span>
+      ) : null}
+      {onConnect ? <button className="tb" onClick={onConnect}>Connect agent</button> : null}
       {mode === 'watch' ? <button className="tb" onClick={onTakeOver}>Take over</button> : <button className="tb solid" onClick={onHandBack}>Hand back</button>}
     </header>
   );

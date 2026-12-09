@@ -8,6 +8,8 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { token } from './api';
 import { App } from './App';
+import { Snapshot, snapshotSpec } from './Snapshot';
 
 token(); // take the token off the URL before anything else reads it
-createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>);
+const spec = snapshotSpec(window.location.search);
+createRoot(document.getElementById('root')!).render(<StrictMode>{spec ? <Snapshot spec={spec} /> : <App />}</StrictMode>);

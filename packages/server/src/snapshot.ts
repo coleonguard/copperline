@@ -28,7 +28,7 @@ export class Snapshots {
     try {
       const spec = encodeURIComponent(JSON.stringify({ view: a.view ?? 'layout', layer: a.layer ?? 'all', ...(a.region ? { region: a.region } : {}), ...(a.overlay ? { overlay: a.overlay } : {}) }));
       await page.goto(`${this.url()}/?token=${encodeURIComponent(this.token)}&snapshot=${spec}`);
-      await page.waitForSelector('[data-snapshot-ready="true"]', { timeout: 60_000 });
+      await page.waitForSelector('[data-snapshot-ready="true"]', { state: 'attached', timeout: 60_000 });
       const target = page.locator('[data-snapshot-target]');
       const png = await target.screenshot();
       const box = await target.boundingBox();

@@ -11,7 +11,11 @@ import { ResultsStrip } from './panels/ResultsStrip';
 import { TopBar } from './panels/TopBar';
 import { SchematicView } from './schematic/SchematicView';
 import { useStudio } from './store';
-import { anchorLabel, anchorPoint } from './threads/anchor';
+import { Connect } from './panels/Connect';
+import { anchorLabel, anchorPoint, anchorRef, threadPoint } from './threads/anchor';
+import { GoTo } from './threads/RichText';
+import { addressSelection } from './store';
+import { parseAddress } from '@copperline/agent-api';
 import { cardPlace, Pins } from './threads/Pins';
 import { DraftCard, ThreadCard } from './threads/ThreadCard';
 import type { Anchor, EvidenceItem, FabExport } from './types';
@@ -25,12 +29,14 @@ const View3D = lazy(() => import('./three/View3D'));
 export function App() {
   const studio = useStudio();
   const s = studio.state;
-  const [view, setView] = useState<View>('layout');
+  const view = s.view;
+  const setView = studio.setView;
   const [diffId, setDiffId] = useState<string | null>(null);
   const [now, setNow] = useState(Date.now());
   const [goTo, setGoTo] = useState<{ x_mm: number; y_mm: number } | null>(null);
   const [exported, setExported] = useState<FabExport | null>(null);
   const [busy, setBusy] = useState<'export' | 'stock' | null>(null);
+  const [connecting, setConnecting] = useState(false);
   const stage = useRef<HTMLDivElement>(null);
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 2000); return () => clearInterval(t); }, []);
   useEffect(() => setNow(Date.now()), [s.focus, s.history, s.threads]);
@@ -39,8 +45,8 @@ export function App() {
   const diff = diffId ? s.history.find((c) => c.id === diffId) : undefined;
   const agentName = useMemo(() => {
     const a = [...s.threads.flatMap((t) => t.messages.map((m) => m.author)), ...s.history.map((c) => c.author)].find((x) => x.kind === 'agent');
-    return a?.kind === 'agent' ? a.name : null;
-  }, [s.threads, s.history]);
+    return a?.kind === 'agent' ? a.name : s.agents[0]?.name ?? null;
+  }, [s.threads, s.history, s.agents]);
   const marks = useMemo(() => marksFor(s.connected ? s.evidence : [], s.drawer, s.board), [s.evidence, s.drawer, s.board, s.connected]);
   const openThread = s.openThread ? s.threads.find((t) => t.id === s.openThread) : undefined;
 
@@ -70,13 +76,14 @@ export function App() {
 
   const goToItem = (it: EvidenceItem) => {
     if (it.ref) studio.select({ kind: 'part', ref: it.ref });
-    const p = typeof it.x_mm === 'number' && typeof it.y_mm === 'number' ? [it.x_mm, it.y_mm] : anchorPoint(it.ref ? { ref: it.ref } : null, s.board);
+    const p = typeof it.x_mm === 'number' && typeof it.y_mm === 'number' ? [it.x_mm, it.y_mm] : anchorPoint(it.ref ? `part:${it.ref}` : null, s.board);
     if (p) setGoTo({ x_mm: p[0]!, y_mm: p[1]! });
   };
   const ask = (check: string, item: number) => {
     const it = s.evidence.find((e) => e.check === check)?.items[item];
-    const anchor: Anchor = { check, item, ...(it?.ref ? { ref: it.ref } : {}), ...(typeof it?.x_mm === 'number' && typeof it?.y_mm === 'number' ? { x_mm: it.x_mm, y_mm: it.y_mm } : {}) };
-    void studio.comment(anchor, `Can you look at this ${check.toUpperCase()} finding? ${it?.message ?? ''}`.trim());
+    const anchor: Anchor = it?.key ? `finding:${check}/${it.key}` : `check:${check}`;
+    const p = typeof it?.x_mm === 'number' && typeof it?.y_mm === 'number' ? [it.x_mm, it.y_mm] : anchorPoint(it?.ref ? `part:${it.ref}` : null, s.board);
+    void studio.comment(anchor, `Can you look at this ${check.toUpperCase()} finding? ${it?.message ?? ''}`.trim(), p ? { x_mm: p[0]!, y_mm: p[1]! } : undefined);
     if (it) goToItem(it);
   };
   const doExport = async (force: boolean) => {
@@ -89,13 +96,32 @@ export function App() {
     try { await api.refreshStock(); } catch (e) { alert(`Stock refresh failed: ${(e as Error).message}`); } finally { setBusy(null); }
   };
 
+  /** Where a `cl:` link in a message takes the person. */
+  const go = (address: string) => {
+    const a = parseAddress(address);
+    if (!a) return;
+    const sel = addressSelection(address);
+    if (sel) studio.select(sel);
+    if (a.kind === 'part') { const p = anchorPoint(address, s.board); if (p) setGoTo({ x_mm: p[0], y_mm: p[1] }); }
+    if (a.kind === 'point') { const p = anchorPoint(address, s.board); if (p) setGoTo({ x_mm: p[0], y_mm: p[1] }); }
+    if (a.kind === 'check' || a.kind === 'finding') {
+      const [check, ...key] = a.id.split('/');
+      const i = s.evidence.find((e) => e.check === check)?.items.findIndex((x) => x.key === key.join('/')) ?? -1;
+      studio.setDrawer({ check: check!, ...(i >= 0 ? { item: i } : {}) });
+    }
+    if (a.kind === 'thread') studio.openThread(a.id);
+    if (a.kind === 'change') setDiffId(a.id);
+    if (a.kind === 'view' && ['layout', 'schematic', 'split', '3d'].includes(a.id)) setView(a.id as 'layout');
+    if ((a.kind === 'part' || a.kind === 'point') && view === 'schematic') setView('layout');
+  };
+
   const stageSize = { w: stage.current?.clientWidth ?? 800, h: stage.current?.clientHeight ?? 600 };
   const board = (
     <BoardView board={s.board} layer={s.layer} selection={s.selection} proposals={diff ? [diff] : proposals}
       focus={s.focus && now - s.focus.at_ms < 30_000 ? s.focus : null} onSelect={studio.select} onLayer={studio.setLayer}
       commentMode={s.commentMode} onCommentMode={studio.setCommentMode} onPlace={studio.startDraft} goTo={goTo} marks={marks}
       overlay={(at) => {
-        const openAt = openThread ? anchorPoint(openThread.anchor, s.board) : null;
+        const openAt = openThread ? threadPoint(openThread, s.board) : null;
         const draftAt = s.draft ? anchorPoint(s.draft.anchor, s.board) : null;
         return (
           <>
@@ -116,18 +142,21 @@ export function App() {
       }} />
   );
   return (
+    <GoTo.Provider value={go}>
     <div className="ui app">
       <TopBar project={s.project} mode={s.mode} focus={s.focus} history={s.history} connected={s.connected} now_ms={now} onTakeOver={studio.takeOver} onHandBack={studio.handBack}
-        listening={s.listening} agentName={agentName} />
+        listening={s.listening} agentName={agentName} agents={s.agents} onConnect={() => setConnecting(!connecting)} />
+      {connecting ? <Connect agents={s.agents} onClose={() => setConnecting(false)} /> : null}
       <div className="body">
         <History history={s.history} outside={s.outside} board={s.board} now_ms={now} onAccept={(id) => { setDiffId(null); studio.accept(id); }}
           onReject={(id) => { setDiffId(null); studio.reject(id); }} onDiff={(id) => setDiffId(id === diffId ? null : id)} onAdopt={studio.adopt}
           threads={s.threads} listening={s.listening} agentName={agentName} onMessage={(t) => void studio.comment(null, t)} onAct={studio.act}
           onOpenThread={(id) => {
             const t = s.threads.find((x) => x.id === id);
-            const p = t ? anchorPoint(t.anchor, s.board) : null;
+            const p = t ? threadPoint(t, s.board) : null;
             if (p) setGoTo({ x_mm: p[0], y_mm: p[1] });
-            if (t?.anchor && 'ref' in t.anchor && t.anchor.ref) studio.select({ kind: 'part', ref: t.anchor.ref });
+            const ref = t ? anchorRef(t.anchor) : undefined;
+            if (ref) studio.select({ kind: 'part', ref });
             if (view === 'schematic') setView('layout');
             studio.openThread(id);
           }} />
@@ -161,5 +190,6 @@ export function App() {
           : <Inspector board={s.board} selection={s.selection} evidence={s.evidence} onLock={studio.setLock} onSelect={studio.select} />}
       </div>
     </div>
+    </GoTo.Provider>
   );
 }

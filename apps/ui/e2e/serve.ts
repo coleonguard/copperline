@@ -1,5 +1,5 @@
 import { type ChildProcess, execFileSync, spawn } from 'node:child_process';
-import { cpSync, mkdtempSync, rmSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -25,12 +25,17 @@ export async function serveFixture(port: number) {
   const u = new URL(line);
   const token = u.searchParams.get('token')!;
   const url = u.origin;
-  const call = (path: string, body?: unknown) => fetch(url + path, {
-    method: body === undefined ? 'GET' : 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+  const agentToken = (JSON.parse(readFileSync(join(home, 'session.json'), 'utf8')) as { agent_token: string }).agent_token;
+  const call = (path: string, body?: unknown, as?: string) => fetch(url + path, {
+    method: body === undefined ? 'GET' : 'POST',
+    headers: { authorization: `Bearer ${as ? agentToken : token}`, 'content-type': 'application/json', ...(as ? { 'x-copperline-agent': as } : {}) },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  }).then((r) => r.json());
+  }).then(async (r) => { const j = await r.json(); if (!r.ok) throw new Error(`${path}: ${(j as { error?: string }).error ?? r.status}`); return j; });
+  /** A read or an action, as the person or (with `as`) as an agent of that name. */
+  const read = (name: string, args: unknown = {}, as?: string) => call(`/api/read/${name}`, args, as);
+  const act = (name: string, args: unknown = {}, as?: string) => call(`/api/do/${name}`, args, as);
   return {
-    dir, url, token, git, call,
+    dir, url, token, agentToken, git, call, read, act,
     close: () => { server.kill(); rmSync(dir, { recursive: true, force: true }); rmSync(home, { recursive: true, force: true }); },
   };
 }

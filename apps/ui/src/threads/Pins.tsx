@@ -1,13 +1,13 @@
 import { motion } from 'motion/react';
 import type { Board, Pt, Thread } from '../types';
-import { anchorPoint } from './anchor';
+import { threadPoint } from './anchor';
 
 /** Comment pins on the board, Figma style. The pin's tip sits on the point it is about. */
 export function Pins({ threads, board, at, open, onOpen }: { threads: Thread[]; board: Board | null; at: (p: Pt) => Pt; open: string | null; onOpen: (id: string) => void }) {
   return (
     <>
       {threads.filter((t) => !t.resolved || t.id === open).map((t) => {
-        const p = anchorPoint(t.anchor, board);
+        const p = threadPoint(t, board);
         if (!p) return null;
         const [x, y] = at(p);
         const last = t.messages.at(-1);
