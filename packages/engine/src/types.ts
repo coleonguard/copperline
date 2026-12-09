@@ -1,0 +1,26 @@
+import type { Board } from '@copperline/kicad-format';
+
+export type Author = { kind: 'agent'; name: string } | { kind: 'person' } | { kind: 'outside' };
+export type Op =
+  | { kind: 'move_part'; ref: string; x_mm: number; y_mm: number; rot_deg: number }
+  | { kind: 'delete_track'; uuid: string }
+  | { kind: 'add_track'; x1_mm: number; y1_mm: number; x2_mm: number; y2_mm: number; width_mm: number; layer: string; net: string }
+  | { kind: 'set_lock'; ref: string; locked: boolean };
+export type Mode = 'watch' | 'takeover';
+export type ChangeState = 'proposed' | 'applied' | 'rejected' | 'out_of_date';
+export interface Change {
+  id: string;
+  author: Author;
+  ops: Op[];
+  summary: string;
+  state: ChangeState;
+  base_commit: string;
+  commit?: string;
+  created_ms: number;
+  reason?: string;
+}
+export type EngineEvent =
+  | { type: 'change'; change: Change }
+  | { type: 'board'; board: Board }
+  | { type: 'mode'; mode: Mode }
+  | { type: 'focus'; note: string; x_mm?: number; y_mm?: number; ref?: string };
