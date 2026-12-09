@@ -1,0 +1,148 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Studio layout</title><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet"><style>body{margin:0;background:#08090A}
+a{color:#ECECEC}a:hover{color:#FFFFFF}
+.ui{font-family:Inter,system-ui,sans-serif;font-size:13px;color:#ECECEC;background:#08090A;-webkit-font-smoothing:antialiased;letter-spacing:-.005em}
+.mono{font-family:'JetBrains Mono',ui-monospace,monospace;font-feature-settings:"zero"}
+.cap{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:#7D828A}
+.mut{color:#9A9EA5}.dim{color:#7D828A}.ok{color:#7ACB98}.bad{color:#E5675F}
+.tb{background:none;border:1px solid #26292D;color:#ECECEC;border-radius:6px;padding:7px 12px;font:500 12px Inter,sans-serif;cursor:pointer}
+.tb:hover{border-color:#4A4E54}.tb.solid{background:#ECECEC;color:#08090A;border-color:#ECECEC}
+.draw{stroke-dasharray:1;stroke-dashoffset:1;animation:draw 12s cubic-bezier(.65,0,.35,1) infinite}
+.d2{animation-name:draw2}.fade{opacity:0;animation:fade 12s ease infinite}.ghost{opacity:0;animation:ghost 12s ease infinite;stroke-dasharray:4 5}
+@keyframes draw{0%,14%{stroke-dashoffset:1}30%,96%{stroke-dashoffset:0}100%{stroke-dashoffset:1}}
+@keyframes draw2{0%,30%{stroke-dashoffset:1}46%,96%{stroke-dashoffset:0}100%{stroke-dashoffset:1}}
+@keyframes fade{0%,50%{opacity:0}56%,92%{opacity:1}100%{opacity:0}}
+@keyframes ghost{0%,64%{opacity:0}70%,92%{opacity:.9}100%{opacity:0}}
+.agent{position:absolute;animation:path 12s cubic-bezier(.65,0,.35,1) infinite}
+@keyframes path{0%,10%{left:52%;top:30%}30%{left:58%;top:52%}46%{left:55%;top:50%}56%{left:57%;top:34%}70%,100%{left:60%;top:30%}}
+.breath{animation:breath 2.4s ease-in-out infinite}@keyframes breath{0%,100%{opacity:1}50%{opacity:.3}}
+.rise{animation:rise 12s ease infinite;opacity:0}@keyframes rise{0%,66%{opacity:0;transform:translateY(-4px)}72%,94%{opacity:1;transform:none}100%{opacity:0}}
+@media (prefers-reduced-motion: reduce){.draw,.d2{animation:none;stroke-dashoffset:0}.fade,.rise{animation:none;opacity:1;transform:none}.ghost{animation:none;opacity:.9}.agent{animation:none;left:60%;top:30%}.breath{animation:none}}
+</style></head><body><div class="ui" style="width: 100%; min-height: 900px; display: flex; flex-direction: column">
+  <header style="height: 52px; display: flex; flex-wrap: wrap; align-items: center; gap: 20px; padding: 0 20px; border-bottom: 1px solid #16181B">
+    <span style="font-weight: 600; letter-spacing: -.01em">Copperline</span>
+    <span class="mut">TL-SN-002 <span class="dim">/</span> rev C</span>
+    <nav aria-label="Phases" style="display: flex; align-items: center; gap: 22px; margin: 0 auto; align-self: stretch">
+      <span class="dim">Intent</span><span class="dim">Circuit</span>
+      <span style="color: #ECECEC; box-shadow: inset 0 -1px 0 #ECECEC; align-self: stretch; display: flex; align-items: center">Layout</span>
+      <span class="dim">Verify</span><span class="dim">Build</span>
+    </nav>
+    <span class="mut" style="display: flex; align-items: center; gap: 8px"><span class="breath" style="width: 6px; height: 6px; border-radius: 50%; background: #ECECEC"></span>Agent routing · Claude Code</span>
+    <button class="tb">Take over</button>
+  </header>
+
+  <div style="flex: 1; display: flex; flex-wrap: wrap; min-height: 0">
+    <aside aria-label="History" style="flex: 0 0 272px; border-right: 1px solid #16181B; padding: 24px 20px; display: flex; flex-direction: column; gap: 22px">
+      <div class="cap">History</div>
+      <div class="rise" style="border: 1px solid #2A2D31; border-radius: 8px; padding: 14px; display: flex; flex-direction: column; gap: 10px">
+        <div style="display: flex; justify-content: space-between"><span>Proposed fix</span><span class="dim mono">AI</span></div>
+        <div class="mut" style="line-height: 1.5">Move SDA 0.3 mm clear of the ground pour. DRC 0, +0.6 mm.</div>
+        <div style="display: flex; gap: 8px"><button class="tb solid">Accept</button><button class="tb">Reject</button><button class="tb">Diff</button></div>
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 16px">
+        <div style="display: grid; grid-template-columns: 40px 1fr; gap: 2px 10px"><span class="dim mono">now</span><span>DRC found 1 clearance issue</span><span></span><span class="dim">AI · near U6</span></div>
+        <div style="display: grid; grid-template-columns: 40px 1fr; gap: 2px 10px"><span class="dim mono">0:20</span><span>Routed I2C_SCL</span><span></span><span class="dim">AI · 14.9 mm, no vias</span></div>
+        <div style="display: grid; grid-template-columns: 40px 1fr; gap: 2px 10px"><span class="dim mono">0:40</span><span>Routed I2C_SDA</span><span></span><span class="dim">AI · 18.4 mm, no vias</span></div>
+        <div style="display: grid; grid-template-columns: 40px 1fr; gap: 2px 10px"><span class="dim mono">2:10</span><span>Locked U1, J1, BT1</span><span></span><span class="dim">You</span></div>
+        <div style="display: grid; grid-template-columns: 40px 1fr; gap: 2px 10px"><span class="dim mono">6:02</span><span>Placed 31 parts</span><span></span><span class="dim">AI · best of 4 layouts</span></div>
+      </div>
+      <div style="margin-top: auto">
+        <label for="ask" class="cap" style="display: block; margin-bottom: 10px">Ask · ⌘K</label>
+        <input id="ask" placeholder="Keep 5 mm clear of the antenna" style="width: 100%; box-sizing: border-box; background: transparent; border: 0; border-bottom: 1px solid #26292D; padding: 8px 0; color: #ECECEC; font: 13px Inter, sans-serif; outline: none">
+      </div>
+    </aside>
+
+    <main style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column">
+      <div style="height: 44px; display: flex; align-items: center; gap: 22px; padding: 0 20px; border-bottom: 1px solid #16181B">
+        <span style="color: #ECECEC">Layout</span><span class="dim">Schematic</span><span class="dim">3D</span><span class="dim">Split</span>
+        <span class="dim" style="margin-left: auto; display: flex; gap: 16px"><span><span style="color: #C8B49C">—</span> Top</span><span><span style="color: #56606C">—</span> Bottom</span></span>
+      </div>
+      <div style="flex: 1; position: relative; min-height: 460px; padding: 28px">
+        <div style="position: absolute; inset: 28px"><svg viewBox="0 0 800 500" role="img" aria-label="Sensor board being routed" style="width: 100%; height: 100%; display: block">
+  <defs>
+    <pattern id="pads" width="12" height="10" patternUnits="userSpaceOnUse"><rect x="3" y="2" width="6" height="6" rx="1" fill="#2E3237"></rect></pattern>
+    <pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r=".8" fill="#16181B"></circle></pattern>
+  </defs>
+  <rect x="40" y="40" width="720" height="420" rx="18" fill="#0C0D0F" stroke="#2A2D31" stroke-width="1.2"></rect>
+  <rect x="40" y="40" width="720" height="420" rx="18" fill="url(#dots)"></rect>
+  <circle cx="68" cy="432" r="7" fill="none" stroke="#2A2D31"></circle><circle cx="732" cy="432" r="7" fill="none" stroke="#2A2D31"></circle><circle cx="732" cy="68" r="7" fill="none" stroke="#2A2D31"></circle>
+  <rect x="80" y="22" width="220" height="124" rx="4" fill="#111316" stroke="#3A3E44"></rect>
+  <line x1="80" y1="58" x2="300" y2="58" stroke="#22252A" stroke-dasharray="3 4"></line>
+  <rect x="86" y="132" width="208" height="10" fill="url(#pads)"></rect>
+  <text x="96" y="46" fill="#7D828A" font-size="10" font-family="JetBrains Mono" letter-spacing="1">ANTENNA · KEEP-OUT</text>
+  <text x="96" y="100" fill="#9A9EA5" font-size="12" font-family="JetBrains Mono">U1</text>
+  <rect x="340" y="88" width="80" height="66" rx="3" fill="#111316" stroke="#3A3E44"></rect>
+  <rect x="344" y="146" width="72" height="10" fill="url(#pads)"></rect>
+  <text x="352" y="124" fill="#9A9EA5" font-size="12" font-family="JetBrains Mono">U14</text>
+  <rect x="520" y="200" width="210" height="232" rx="10" fill="#0F1113" stroke="#3A3E44"></rect>
+  <text x="536" y="226" fill="#9A9EA5" font-size="12" font-family="JetBrains Mono">BT1</text>
+  <rect x="110" y="316" width="70" height="56" rx="3" fill="#111316" stroke="#3A3E44"></rect>
+  <text x="122" y="348" fill="#9A9EA5" font-size="12" font-family="JetBrains Mono">U5</text>
+  <rect x="352" y="430" width="88" height="42" rx="3" fill="#111316" stroke="#3A3E44"></rect>
+  <text x="366" y="455" fill="#9A9EA5" font-size="11" font-family="JetBrains Mono">J1</text>
+  <circle cx="232" cy="404" r="11" fill="none" stroke="#3A3E44"></circle><circle cx="272" cy="404" r="11" fill="none" stroke="#3A3E44"></circle>
+  <path d="M180 352 H300 L330 382 V430" fill="none" stroke="#56606C" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"></path>
+  <path d="M145 316 V200 L170 175 H230 V146" fill="none" stroke="#56606C" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"></path>
+  <path d="M300 104 H340" fill="none" stroke="#C8B49C" stroke-width="2.4" stroke-linecap="round"></path>
+  <rect x="430" y="250" width="50" height="40" rx="3" fill="#15171A" stroke="#ECECEC" stroke-width="1.2"></rect>
+  <text x="441" y="275" fill="#ECECEC" font-size="11" font-family="JetBrains Mono">U6</text>
+  <path class="draw" pathLength="1" d="M420 112 H440 L460 132 V250" fill="none" stroke="#C8B49C" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"></path>
+  <path class="draw d2" pathLength="1" d="M420 136 H428 L444 152 V250" fill="none" stroke="#C8B49C" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"></path>
+  <circle class="fade" cx="452" cy="196" r="10" fill="none" stroke="#E5675F" stroke-width="1.4"></circle>
+  <path class="ghost" d="M420 112 H452 L476 136 V250" fill="none" stroke="#ECECEC" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path>
+</svg>
+</div>
+        <div class="agent" style="display: flex; align-items: center; gap: 8px; pointer-events: none">
+          <span style="width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid #ECECEC"></span>
+          <span class="mono" style="font-size: 11px; color: #ECECEC; background: #16181B; border: 1px solid #26292D; padding: 3px 8px; border-radius: 4px">agent</span>
+        </div>
+      </div>
+      <section aria-label="Live results" style="border-top: 1px solid #16181B; display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr))">
+        <div style="padding: 18px 20px; border-right: 1px solid #16181B">
+          <div class="cap">3V3 under TX</div>
+          <div style="display: flex; align-items: flex-end; justify-content: space-between; margin-top: 8px"><span style="font-size: 26px; font-weight: 500; letter-spacing: -.02em">3.21<span class="mut" style="font-size: 14px"> V</span></span>
+          <svg width="96" height="28" viewBox="0 0 96 28" aria-hidden="true"><polyline points="0,8 30,8 34,18 40,14 52,15 64,11 96,8" fill="none" stroke="#7ACB98" stroke-width="1.4"></polyline></svg></div>
+        </div>
+        <div style="padding: 18px 20px; border-right: 1px solid #16181B">
+          <div class="cap">DRC</div>
+          <div style="margin-top: 8px; font-size: 26px; font-weight: 500"><span class="bad">1</span><span class="mut" style="font-size: 14px"> clearance</span></div>
+        </div>
+        <div style="padding: 18px 20px; border-right: 1px solid #16181B">
+          <div class="cap">Routed</div>
+          <div style="margin-top: 8px; font-size: 26px; font-weight: 500">96<span class="mut" style="font-size: 14px">%</span></div>
+          <div style="height: 2px; background: #1B1D20; margin-top: 8px"><div style="width: 96%; height: 2px; background: #ECECEC"></div></div>
+        </div>
+        <div style="padding: 18px 20px">
+          <div class="cap">Layout search</div>
+          <div style="margin-top: 8px; font-size: 26px; font-weight: 500">4<span class="mut" style="font-size: 14px"> / 6 runs</span></div>
+        </div>
+      </section>
+    </main>
+
+    <aside aria-label="Inspector" style="flex: 1 1 280px; max-width: 300px; border-left: 1px solid #16181B; padding: 24px 20px; display: flex; flex-direction: column; gap: 28px">
+      <div>
+        <div class="cap">Net</div>
+        <div class="mono" style="font-size: 20px; margin-top: 8px">I2C_SDA</div>
+      </div>
+      <dl style="margin: 0; display: grid; grid-template-columns: 1fr auto; row-gap: 12px">
+        <dt class="mut">Length</dt><dd class="mono" style="margin: 0">18.4 mm</dd>
+        <dt class="mut">Width</dt><dd class="mono" style="margin: 0">0.20 mm</dd>
+        <dt class="mut">Layer</dt><dd class="mono" style="margin: 0">Top</dd>
+        <dt class="mut">Vias</dt><dd class="mono" style="margin: 0">0</dd>
+      </dl>
+      <div>
+        <div class="cap" style="margin-bottom: 12px">Checks</div>
+        <div style="display: flex; flex-direction: column; gap: 12px">
+          <div style="display: flex; justify-content: space-between"><span>Clearance</span><span class="bad">0.12 mm</span></div>
+          <div style="display: flex; justify-content: space-between"><span>Matches schematic</span><span class="ok">yes</span></div>
+          <div style="display: flex; justify-content: space-between"><span>Rise time at 400 kHz</span><span class="ok">ok</span></div>
+          <div style="display: flex; justify-content: space-between"><span>Parts in stock</span><span class="mut">7 of 8</span></div>
+        </div>
+      </div>
+      <div style="display: flex; gap: 8px; flex-wrap: wrap">
+        <button class="tb">Lock</button><button class="tb">Reroute by hand</button><button class="tb">Ask agent</button>
+      </div>
+      <div class="dim" style="margin-top: auto; line-height: 1.5">Locked: U1 antenna edge, J1, BT1. The agent can only propose changes to these.</div>
+    </aside>
+  </div>
+</div>
+</body></html>

@@ -1,0 +1,19 @@
+body{margin:0;background:#08090A}
+a{color:#ECECEC}a:hover{color:#FFFFFF}
+.ui{font-family:Inter,system-ui,sans-serif;font-size:13px;color:#ECECEC;background:#08090A;-webkit-font-smoothing:antialiased;letter-spacing:-.005em}
+.mono{font-family:'JetBrains Mono',ui-monospace,monospace;font-feature-settings:"zero"}
+.cap{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:#7D828A}
+.mut{color:#9A9EA5}.dim{color:#7D828A}.ok{color:#7ACB98}.bad{color:#E5675F}
+.tb{background:none;border:1px solid #26292D;color:#ECECEC;border-radius:6px;padding:7px 12px;font:500 12px Inter,sans-serif;cursor:pointer}
+.tb:hover{border-color:#4A4E54}.tb.solid{background:#ECECEC;color:#08090A;border-color:#ECECEC}
+.draw{stroke-dasharray:1;stroke-dashoffset:1;animation:draw 12s cubic-bezier(.65,0,.35,1) infinite}
+.d2{animation-name:draw2}.fade{opacity:0;animation:fade 12s ease infinite}.ghost{opacity:0;animation:ghost 12s ease infinite;stroke-dasharray:4 5}
+@keyframes draw{0%,14%{stroke-dashoffset:1}30%,96%{stroke-dashoffset:0}100%{stroke-dashoffset:1}}
+@keyframes draw2{0%,30%{stroke-dashoffset:1}46%,96%{stroke-dashoffset:0}100%{stroke-dashoffset:1}}
+@keyframes fade{0%,50%{opacity:0}56%,92%{opacity:1}100%{opacity:0}}
+@keyframes ghost{0%,64%{opacity:0}70%,92%{opacity:.9}100%{opacity:0}}
+.agent{position:absolute;animation:path 12s cubic-bezier(.65,0,.35,1) infinite}
+@keyframes path{0%,10%{left:52%;top:30%}30%{left:58%;top:52%}46%{left:55%;top:50%}56%{left:57%;top:34%}70%,100%{left:60%;top:30%}}
+.breath{animation:breath 2.4s ease-in-out infinite}@keyframes breath{0%,100%{opacity:1}50%{opacity:.3}}
+.rise{animation:rise 12s ease infinite;opacity:0}@keyframes rise{0%,66%{opacity:0;transform:translateY(-4px)}72%,94%{opacity:1;transform:none}100%{opacity:0}}
+@media (prefers-reduced-motion: reduce){.draw,.d2{animation:none;stroke-dashoffset:0}.fade,.rise{animation:none;opacity:1;transform:none}.ghost{animation:none;opacity:.9}.agent{animation:none;left:60%;top:30%}.breath{animation:none}}
