@@ -104,6 +104,21 @@ describe('server', () => {
     expect((await api(`/api/threads/${t.id}/messages`, { author: { kind: 'person' }, text: 'x', actions: [{ label: 'y' }] })).status).toBe(409);
   });
 
+  it('exports the JLCPCB zip only when checks pass, unless forced, and serves it', async () => {
+    const refused = await api('/api/export', {});
+    expect(refused.status).toBe(409);
+    expect(((await refused.json()) as { failing: string[] }).failing.length).toBeGreaterThan(0);
+    const ok = await api('/api/export', { force: true });
+    expect(ok.status).toBe(200);
+    const r = (await ok.json()) as { zip: string; parts_placed: number; download: string };
+    expect(r.zip).toMatch(/^copperline\/out\/TL-SN-002-[0-9a-f]{7}\.zip$/);
+    expect(r.parts_placed).toBeGreaterThan(50);
+    const dl = await fetch(s.url + r.download + `?token=${s.token}`);
+    expect(dl.status).toBe(200);
+    expect(dl.headers.get('content-type')).toBe('application/zip');
+    expect((await fetch(s.url + '/api/out/..%2F..%2Fetc%2Fpasswd' + `?token=${s.token}`)).status).toBe(404);
+  }, 120_000);
+
   it('refuses a WebSocket without the token', async () => {
     const ws = new WebSocket(s.url.replace('http', 'ws') + '/api/events?token=nope');
     const code = await new Promise((r) => { ws.on('error', () => r('error')); ws.on('unexpected-response', (_q, res) => r(res.statusCode)); });

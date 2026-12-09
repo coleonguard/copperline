@@ -30,8 +30,14 @@ const call = async (name: string, args: Record<string, unknown> = {}) => {
 describe('MCP connector', () => {
   it('lists the studio tools', async () => {
     const names = (await client.listTools()).tools.map((t) => t.name).sort();
-    expect(names).toEqual(['add_track', 'board_summary', 'comment', 'delete_track', 'get_evidence', 'get_history', 'get_part', 'get_threads',
-      'move_part', 'reply', 'resolve_thread', 'run_checks', 'set_focus', 'wait_for_activity']);
+    expect(names).toEqual(['add_track', 'board_summary', 'comment', 'delete_track', 'export_fab', 'get_evidence', 'get_history', 'get_part', 'get_threads',
+      'move_part', 'refresh_stock', 'reply', 'resolve_thread', 'run_checks', 'set_focus', 'wait_for_activity']);
+  });
+
+  it('refuses to export with checks not passing and says which', async () => {
+    const r = await call('export_fab');
+    expect(r.error).toBe(true);
+    expect(JSON.stringify(r.data)).toMatch(/not passing/);
   });
 
   it('summarises the board', async () => {

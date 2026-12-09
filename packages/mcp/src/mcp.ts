@@ -150,6 +150,17 @@ export function createMcpServer(opts: McpOptions = {}): McpServer {
   server.registerTool('resolve_thread', { description: 'Mark a thread resolved once it is settled; its pin leaves the board.', inputSchema: { thread_id: z.string() } },
     tool(async ({ thread_id }: { thread_id: string }) => api(`/api/threads/${thread_id}/resolve`, { resolved: true })));
 
+  server.registerTool('export_fab', {
+    description: 'Write the JLCPCB package (gerbers, drill, BOM, CPL, manifest) as a zip in copperline/out. Refused while any check is not passing unless force is true; never force without the person agreeing. Never uploads or orders.',
+    inputSchema: { force: z.boolean().optional() },
+  }, tool(async ({ force }: { force?: boolean }) => {
+    try { return await api('/api/export', { force: force === true }); } catch (e) {
+      throw new Error(`${e instanceof Error ? e.message : String(e)}. Fix the failing checks, or ask the person whether to export anyway.`);
+    }
+  }));
+  server.registerTool('refresh_stock', { description: 'Re-read JLCPCB stock for every part (network, about a second per part). The stock check re-runs afterwards.' },
+    tool(async () => api('/api/stock/refresh', {})));
+
   server.registerTool('set_focus', { description: 'Tell the person what you are looking at; the studio shows it on the board, or opens a check result when check (and item) are given.',
     inputSchema: { note: z.string(), ref: z.string().optional(), x_mm: mm.optional(), y_mm: mm.optional(), check: z.string().optional(), item: z.number().int().optional() } },
     tool(async (a: { note: string; ref?: string; x_mm?: number; y_mm?: number }) => api('/api/focus', a)));

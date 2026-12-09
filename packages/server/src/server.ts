@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { watch } from 'node:fs';
 import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
@@ -5,7 +6,7 @@ import type { AddressInfo } from 'node:net';
 import { homedir } from 'node:os';
 import { basename, extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ALL_CHECKS, currentEvidence, EvidenceStore, runChecks, type CheckAdapter, type EvidenceView } from '@copperline/checks';
+import { ALL_CHECKS, currentEvidence, EvidenceStore, exportFab, OUT_DIR, refreshStock, runChecks, type CheckAdapter, type EvidenceView } from '@copperline/checks';
 import { Project, type ActionInput, type Anchor, type Author, type EngineEvent, type Mode, type Op } from '@copperline/engine';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { authorised, localHost, newToken } from './auth.js';
@@ -176,6 +177,25 @@ export async function startServer(opts: ServerOptions): Promise<Running> {
         return send(res, 200, { seq: project.activitySeq(), activity });
       } finally { setWaits(-1); }
     }
+    if (post && path === '/api/export') {
+      const b = await body(req);
+      if (project.pendingOutside()) throw new HttpError(409, 'outside edits pending: adopt them before exporting');
+      const views = await currentEvidence(opts.dir, checks, store);
+      const shown = (v: EvidenceView): string => (v.stale ? 'unknown' : v.verdict);
+      const failing = views.filter((v) => !['pass', 'needs_bench'].includes(shown(v))).map((v) => `${v.title}: ${shown(v)}`);
+      if (failing.length && b.force !== true) return send(res, 409, { error: `${failing.length} check(s) not passing`, failing });
+      const commitId = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: opts.dir, encoding: 'utf8' }).trim();
+      const r = await exportFab(opts.dir, { commit: commitId, checks: Object.fromEntries(views.map((v) => [v.check, shown(v)])),
+        ...(failing.length ? { exported_with_failing: failing } : {}) });
+      return send(res, 200, { ...r, download: `/api/out/${basename(r.zip)}` });
+    }
+    if (!post && (m = /^\/api\/out\/([\w.-]+\.zip)$/.exec(path))) {
+      const file = join(opts.dir, OUT_DIR, m[1]!);
+      if (!existsSync(file)) throw new HttpError(404, 'no such export');
+      res.writeHead(200, { 'content-type': 'application/zip', 'content-disposition': `attachment; filename="${m[1]}"` });
+      return void res.end(readFileSync(file));
+    }
+    if (post && path === '/api/stock/refresh') return send(res, 200, await refreshStock(opts.dir));
     if (post && path === '/api/focus') {
       const b = await body(req);
       project.focus(String(b.note ?? '').slice(0, 200), {
