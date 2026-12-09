@@ -6,7 +6,7 @@ from layout_board import LAYOUT, board, pad, part, run
 
 sys.path.insert(0, str(LAYOUT))
 from layoutlib import islands  # noqa: E402
-from route import violations  # noqa: E402
+from route import Grid, path_items, violations  # noqa: E402
 
 S = {"clearance_mm": 0.2, "track_mm": 0.25, "via_mm": 0.6, "drill_mm": 0.3, "edge_mm": 0.3, "grid_mm": 0.1}
 
@@ -122,6 +122,22 @@ class Route(unittest.TestCase):
         _, res = run("route.py", {"board": b, "settings": S, "scope": {"nets": ["A"]}})
         self.assertEqual(res["score"]["routed"], 1)
         self.assertEqual(len(islands(apply(b, res["ops"]), "A")), 1)
+
+    def test_a_via_keeps_hole_to_hole_spacing_and_reuses_a_via_of_its_net_on_the_same_spot(self):
+        b = two_resistors()
+        b["vias"] = [{"uuid": "v0", "x_mm": 10.0, "y_mm": 5.0, "size_mm": 0.6, "drill_mm": 0.3, "net": "A", "layers": ["F.Cu", "B.Cu"]}]
+        s = {**S, "hole_to_hole_mm": 0.25}
+        g = Grid(b, s, ["A", "B"], set(), set())
+        nid = g.net_id["A"]
+        at = lambda x, y: g.cell(x, y)
+        # Holes 0.3 mm each: centres closer than 0.3 + 0.25 = 0.55 mm are too close, even on the same net.
+        self.assertFalse(g.via_fits(*at(10.5, 5.0), nid))
+        self.assertTrue(g.via_fits(*at(10.6, 5.0), nid))
+        # Exactly on it: that via is used, no second one stacked.
+        self.assertTrue(g.via_fits(*at(10.0, 5.0), nid))
+        i, j = at(10.0, 5.0)
+        _, vias = path_items(g, [(i - 5, j, "F.Cu"), (i, j, "F.Cu"), (i, j, "B.Cu"), (i + 5, j, "B.Cu")], "A", (9.5, 5.0, ["F.Cu"]), (10.5, 5.0, ["B.Cu"]))
+        self.assertEqual(vias, [])
 
     def test_same_input_same_result(self):
         b = two_resistors()

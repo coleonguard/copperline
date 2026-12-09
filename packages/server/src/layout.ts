@@ -74,6 +74,7 @@ export function layoutSettings(dir: string): Record<string, unknown> {
         ...(num(def?.via_drill) ? { drill_mm: def!.via_drill } : {}),
         ...(num(rules.min_track_width) ? { min_track_mm: rules.min_track_width } : {}),
         ...(num(rules.min_copper_edge_clearance) ? { edge_mm: rules.min_copper_edge_clearance } : {}),
+        ...(num(rules.min_hole_to_hole) ? { hole_to_hole_mm: rules.min_hole_to_hole } : {}),
       });
     } catch { /* a broken project file: the worker's defaults */ }
   }

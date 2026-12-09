@@ -27,7 +27,7 @@ const until = async <T>(f: () => Promise<T | undefined>, ms = 120_000): Promise<
 describe('layout jobs', () => {
   it('read the project rules: net classes, minimum width, edge clearance', () => {
     const st = layoutSettings(FIXTURE) as Record<string, any>;
-    expect(st).toMatchObject({ clearance_mm: 0.15, track_mm: 0.15, min_track_mm: 0.1, edge_mm: 0.3 });
+    expect(st).toMatchObject({ clearance_mm: 0.15, track_mm: 0.15, min_track_mm: 0.1, edge_mm: 0.3, hole_to_hole_mm: 0.5 });
     expect(st.netclasses.Power.track_width).toBe(0.3);
     expect(st.patterns).toContainEqual({ netclass: 'Rail', pattern: '/V3V3_*' });
   });

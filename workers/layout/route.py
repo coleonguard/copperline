@@ -45,6 +45,7 @@ class Grid:
         self.nx, self.ny = int((x1 - x0) / g) + 1, int((y1 - y0) / g) + 1
         self.half = s["track_mm"] / 2
         self.reach = s["clearance_mm"] + self.half  # a track centre must stay this far from other copper
+        self.nets = list(nets)
         self.net_id = {n: i + 1 for i, n in enumerate(nets)}
         self.own = {L: array("i", bytes(4 * self.nx * self.ny)) for L in LAYERS}
         self._edges(board)
@@ -63,6 +64,12 @@ class Grid:
         # Keep-outs: KiCad forbids any part of an item inside, so a track's centre keeps half its width away,
         # and a via's centre its radius (on every layer it passes through).
         self.no_via = set()
+        # Every drilled via, bucketed by millimetre: a new via keeps hole-to-hole spacing from all of them,
+        # and one exactly on a via of its own net is that via.
+        self.holes: dict = {}
+        for v in board["vias"]:
+            if v["uuid"] not in skip_vias:
+                self.add_hole(v["x_mm"], v["y_mm"], v.get("drill_mm", s["drill_mm"]), v["net"])
         for z in board.get("zones", []):
             ko = z.get("keepout")
             if not ko:
@@ -148,9 +155,26 @@ class Grid:
                 yield j * self.nx + i
 
     # ---- search ------------------------------------------------------------------------------------
+    def add_hole(self, x, y, drill, net):
+        self.holes.setdefault((int(x), int(y)), []).append((x, y, drill, net))
+
+    def via_at(self, x, y, net) -> bool:
+        return any(abs(hx - x) < 1e-6 and abs(hy - y) < 1e-6 and hn == net for hx, hy, _, hn in self.holes.get((int(x), int(y)), []))
+
     def via_fits(self, i, j, nid) -> bool:
         if j * self.nx + i in self.no_via:
             return False
+        x, y = self.xy(i, j)
+        gap = self.s.get("hole_to_hole_mm", 0.25)
+        net = self.nets[nid - 1] if 0 < nid <= len(self.nets) else None
+        for bx in (int(x) - 1, int(x), int(x) + 1):
+            for by in (int(y) - 1, int(y), int(y) + 1):
+                for hx, hy, hd, hn in self.holes.get((bx, by), ()):
+                    d = math.hypot(hx - x, hy - y)
+                    if d < 1e-6:
+                        return hn == net  # the same via, reused; another net's hole is never shared
+                    if d < (hd + self.s["drill_mm"]) / 2 + gap:
+                        return False
         k = math.ceil((self.s["via_mm"] / 2 - self.half) / self.g)
         for L in LAYERS:
             o = self.own[L]
@@ -263,7 +287,8 @@ def path_items(grid: Grid, path, net, a, b):
         if st[2] != run[-1][2]:
             flush(run)
             x, y = grid.xy(st[0], st[1])
-            vias.append({"x_mm": x, "y_mm": y, "size_mm": s["via_mm"], "drill_mm": s["drill_mm"], "net": net})
+            if not grid.via_at(x, y, net):  # a via of this net already there is used as it is
+                vias.append({"x_mm": x, "y_mm": y, "size_mm": s["via_mm"], "drill_mm": s["drill_mm"], "net": net})
             run = [st]
         else:
             run.append(st)
@@ -421,6 +446,7 @@ def route_pass(board, s, all_nets, tracks, vias, pairs, rules, base_ops, score0)
         elif o["kind"] == "add_via":
             for L in LAYERS:
                 gr.claim_disc(L, o["net"], o["x_mm"], o["y_mm"], o["size_mm"] / 2 + gr.reach)
+            gr.add_hole(o["x_mm"], o["y_mm"], o["drill_mm"], o["net"])
 
     while queue:
         pair, width = queue.pop(0)

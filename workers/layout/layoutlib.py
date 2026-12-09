@@ -26,6 +26,7 @@ DEFAULTS = {
     "track_mm": 0.25,
     "via_mm": 0.6,
     "drill_mm": 0.3,
+    "hole_to_hole_mm": 0.25,
     "edge_mm": 0.3,
     "grid_mm": 0.1,
 }
