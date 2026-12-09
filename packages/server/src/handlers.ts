@@ -30,6 +30,8 @@ export interface Deps {
   presence: { seen(name: string, focus?: string): void; list(): unknown[] };
   onListen: (delta: 1 | -1) => void;
   version: string;
+  /** An agent is trying these edits on a scratch copy: the person sees them as a ghost. */
+  onTrying?: (agent: string, ops: unknown[]) => void;
 }
 
 const LIMIT = 20;
@@ -420,8 +422,9 @@ export function makeHandlers(deps: Deps): { handlers: Record<string, Handler>; n
 
     // sight
     snapshot: async (a) => deps.snapshots.take(a as never),
-    preview: async ({ actions, only }) => {
+    preview: async ({ actions, only }, ctx) => {
       const ops = (actions as { action: string; args: Record<string, unknown> }[]).flatMap((x) => opsFor(x.action, x.args));
+      if (ctx.principal.kind === 'agent') deps.onTrying?.(ctx.principal.name, ops);
       const ids = Array.isArray(only) && only.length ? only.map(String) : ['drc'];
       const r = await preview(deps.dir, project.pcbFile, ops, deps.checks, await evidence(), ids);
       return { ...r, text: r.deltas.length ? r.deltas.map(deltaText).join('; ') : `No change in ${r.ran.join(', ')}` };

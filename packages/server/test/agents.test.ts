@@ -240,6 +240,32 @@ describe('agents and the person', () => {
     expect(st.project.history()).toEqual([]);
   }, 120_000);
 
+  it('show the person each agent tool call as it runs, and what a preview is trying', async () => {
+    const st = await studio({ checks: [] });
+    const ws = new WebSocket(st.url.replace('http', 'ws') + `/api/events?token=${st.token}`);
+    const got: { type: string; call?: { name: string; state: string; agent: string; target?: string; addresses?: string[]; ms?: number; error?: string }; agent?: string; ops?: unknown[] }[] = [];
+    ws.on('message', (m) => got.push(JSON.parse(String(m))));
+    await new Promise((r) => ws.once('open', r));
+    await agent(st, '/api/read/get_part', { ref: 'U6' });
+    await agent(st, '/api/read/next_events', { timeout_s: 0.1 });
+    await agent(st, '/api/read/get_part', { ref: 'NOPE' });
+    await agent(st, '/api/do/preview', { actions: [{ action: 'move_part', args: { ref: 'U6', x_mm: 190, y_mm: 120, rot_deg: 0 } }], only: [] });
+    await new Promise((r) => setTimeout(r, 200));
+    ws.close();
+    const calls = got.filter((e) => e.type === 'tool').map((e) => e.call!);
+    expect(calls.map((c) => `${c.name}:${c.state}`)).toEqual(['get_part:running', 'get_part:done', 'get_part:running', 'get_part:error', 'preview:running', 'preview:done']);
+    expect(calls[1]).toMatchObject({ agent: 'Claude Code', target: 'U6', addresses: ['part:U6'] });
+    expect(calls[1]!.ms).toBeGreaterThanOrEqual(0);
+    expect(calls[3]!.error).toMatch(/NOPE/);
+    const trying = got.find((e) => e.type === 'trying')!;
+    expect(trying).toMatchObject({ agent: 'Claude Code', ops: [expect.objectContaining({ kind: 'move_part', ref: 'U6' })] });
+    // A reload gets the recent calls back.
+    const state = (await person(st, '/api/read/state')).data as { tools: { name: string }[] };
+    expect(state.tools.map((t) => t.name)).toEqual(['get_part', 'get_part', 'preview']);
+    // The person's own calls are not tool calls.
+    expect(calls.every((c) => c.agent === 'Claude Code')).toBe(true);
+  });
+
   it('refuse a button carrying what the session may not do itself', async () => {
     const st = await studio();
     const { token } = await session(st, 'talker', ['read', 'talk']);

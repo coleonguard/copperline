@@ -31,7 +31,20 @@ export interface ServerOptions {
 }
 export interface Running { url: string; token: string; agentToken: string; sessions: Sessions; project: Project; close(): Promise<void> }
 export interface Presence { name: string; session?: string; last_seen_ms: number; focus?: string }
-export type StreamEvent = EngineEvent | { type: 'evidence'; evidence: EvidenceView } | { type: 'listening'; listening: boolean } | { type: 'presence'; agents: Presence[] };
+/** One agent tool call, as the person sees it: running, then done or error. */
+export interface ToolCall { id: string; agent: string; name: string; kind: string; target?: string; addresses?: string[]; state: 'running' | 'done' | 'error'; started_ms: number; ms?: number; error?: string }
+export type StreamEvent = EngineEvent | { type: 'evidence'; evidence: EvidenceView } | { type: 'listening'; listening: boolean } | { type: 'presence'; agents: Presence[] }
+  | { type: 'tool'; call: ToolCall } | { type: 'trying'; agent: string; ops: unknown[]; at_ms: number };
+/** Calls that only wait for news: shown as "listening", not as tool calls. */
+const LISTEN_CALLS = new Set(['next_events', 'wait_for_activity', 'whoami']);
+/** What a call is about, in a few words, from its arguments. */
+function callTarget(args: Record<string, unknown>): { target?: string; addresses?: string[] } {
+  const addresses = [...(typeof args.address === 'string' ? [args.address] : []), ...(typeof args.ref === 'string' ? [`part:${args.ref}`] : []),
+    ...(typeof args.anchor === 'string' ? [args.anchor] : []), ...(Array.isArray(args.select) ? args.select.filter((x): x is string => typeof x === 'string') : [])];
+  const first = ['ref', 'address', 'anchor', 'check', 'thread_id', 'text', 'summary', 'layer', 'name', 'uuid'].map((k) => args[k]).find((v) => typeof v === 'string' && v) as string | undefined;
+  const target = first ?? (Array.isArray(args.actions) ? `${args.actions.length} edit${args.actions.length === 1 ? '' : 's'}` : undefined);
+  return { ...(target ? { target: target.length > 60 ? `${target.slice(0, 57)}…` : target } : {}), ...(addresses.length ? { addresses } : {}) };
+}
 export const STUDIO_VERSION = '0.2.0';
 
 const DEFAULT_UI = fileURLToPath(new URL('../../../apps/ui/dist/', import.meta.url));
@@ -142,9 +155,18 @@ export async function startServer(opts: ServerOptions): Promise<Running> {
   const state = async () => ({
     project: { name: basename(project.pcbFile, '.kicad_pcb'), dir: opts.dir },
     mode: project.mode(), board: project.board(), history: project.history(), outside: project.pendingOutside() ?? null,
-    threads: project.threads(), listening: waits > 0, agents: presence.list(),
+    threads: project.threads(), listening: waits > 0, agents: presence.list(), tools: tools.slice(-60),
     evidence: await currentEvidence(opts.dir, checks, store),
   });
+
+  // The agents' recent tool calls, so a reload shows what they were doing.
+  const tools: ToolCall[] = [];
+  let callSeq = 0;
+  const noteTool = (c: ToolCall): void => {
+    const i = tools.findIndex((t) => t.id === c.id);
+    if (i >= 0) tools[i] = c; else { tools.push(c); if (tools.length > 200) tools.shift(); }
+    broadcast({ type: 'tool', call: c });
+  };
 
   let url = '';
   const jobs = new Jobs((job) => project.note({ kind: 'job', text: `${job.what}: ${job.state}${job.error ? ` (${job.error})` : ''}`, addresses: [`job:${job.id}`], data: { job: job.id, state: job.state } }));
@@ -153,6 +175,7 @@ export async function startServer(opts: ServerOptions): Promise<Running> {
     project, dir: opts.dir, checks, store, sessions, jobs, snapshots, state,
     broadcastEvidence: (views) => { for (const v of views) broadcast({ type: 'evidence', evidence: v }); },
     setup: (t, name) => setupLines(url, t, name), presence, onListen: setWaits, version: STUDIO_VERSION,
+    onTrying: (agent, ops) => broadcast({ type: 'trying', agent, ops, at_ms: Date.now() }),
   });
 
   noteDeltasLater = (views) => { noteDeltas(views); };
@@ -192,7 +215,18 @@ export async function startServer(opts: ServerOptions): Promise<Running> {
     else if (query.get('args')) { try { raw = JSON.parse(query.get('args')!); } catch { throw new HttpError(400, 'args is not JSON'); } }
     const parsed = z.object(d.input).safeParse(raw ?? {});
     if (!parsed.success) throw new HttpError(400, `${name}: ${parsed.error.issues.map((i) => `${i.path.join('.') || 'arguments'}: ${i.message}`).join('; ')}`);
-    return handlers[name]!(parsed.data as Record<string, unknown>, ctx);
+    if (who.kind !== 'agent' || LISTEN_CALLS.has(name)) return handlers[name]!(parsed.data as Record<string, unknown>, ctx);
+    const started_ms = Date.now();
+    const base: ToolCall = { id: `t${++callSeq}`, agent: who.name, name, kind: d.kind, state: 'running', started_ms, ...callTarget(parsed.data as Record<string, unknown>) };
+    noteTool(base);
+    try {
+      const out = await handlers[name]!(parsed.data as Record<string, unknown>, ctx);
+      noteTool({ ...base, state: 'done', ms: Date.now() - started_ms });
+      return out;
+    } catch (e) {
+      noteTool({ ...base, state: 'error', ms: Date.now() - started_ms, error: (e as Error).message.slice(0, 200) });
+      throw e;
+    }
   };
 
   const routes = async (req: IncomingMessage, res: ServerResponse, who: Principal, path: string, query: URLSearchParams): Promise<void> => {
