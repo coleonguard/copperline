@@ -130,7 +130,9 @@ export class BoardScene {
     if (!this.board || !this.ready) return;
     this.userMoved = false;
     const pts = this.board.outline.flatMap((s) => [s.a, s.b]);
-    const all = pts.length ? pts : this.board.footprints.map((f) => [f.x_mm, f.y_mm] as Pt);
+    // Things a map draws past the board (the door magnet) are part of the picture: fit them in too.
+    const extra = (this.marks.field?.f.shapes ?? []).flatMap((sh): Pt[] => [[sh.x_mm, sh.y_mm], [sh.x_mm + sh.w_mm, sh.y_mm + sh.h_mm + 2]]);
+    const all = pts.length ? [...pts, ...extra] : this.board.footprints.map((f) => [f.x_mm, f.y_mm] as Pt);
     if (!all.length) return;
     const xs = all.map((p) => p[0]);
     const ys = all.map((p) => p[1]);
@@ -195,7 +197,10 @@ export class BoardScene {
   }
 
   setMarks(marks: Marks): void {
+    const shapes = (m: Marks) => JSON.stringify(m.field?.f.shapes ?? []);
+    const refit = shapes(marks) !== shapes(this.marks) && !this.userMoved && this.fitted;
     this.marks = marks;
+    if (refit) this.fit();
     this.updateField();
     this.applyLayers();
     this.drawMarks();
@@ -358,32 +363,64 @@ export class BoardScene {
       return [x0, y0, x1, y0, x1, y1, x0, y1];
     };
     const placed: Pt[] = [];
+    // The visible board rectangle, and each part's box, so map labels stay on screen and off parts.
+    // Before the renderer is up there is no screen yet: treat the whole plane as in view.
+    const { width: sw, height: sh } = this.ready ? this.app.screen : { width: 0, height: 0 };
+    const [v0, v1]: [Pt, Pt] = this.ready ? [this.toBoard(0, 0), this.toBoard(sw, sh)] : [[-1e6, -1e6], [1e6, 1e6]];
+    const view: [number, number, number, number] = [v0[0], v0[1], v1[0], v1[1]];
+    const courts = b.footprints.filter((f) => f.courtyard.length > 2).map((f): [number, number, number, number] => {
+      const xs = f.courtyard.map((q) => q[0]);
+      const ys = f.courtyard.map((q) => q[1]);
+      return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+    });
     const free = (at: Pt, w: number): boolean => !placed.some(([x, y]) => Math.abs(x - at[0]) < w * px && Math.abs(y - at[1]) < 16 * px);
+    type Box = [number, number, number, number];
+    // A label's box on the board (monospace: 0.6 em a character).
+    const boxOf = (text: string, size: number, at: Pt, anchor: [number, number]): Box => {
+      const [w, h] = [text.length * size * 0.6 * px, size * 1.2 * px];
+      const [x, y] = [at[0] - anchor[0] * w, at[1] - anchor[1] * h];
+      return [x, y, x + w, y + h];
+    };
+    const hits = (a: Box, c: Box) => a[0] < c[2] && c[0] < a[2] && a[1] < c[3] && c[1] < a[3];
+    const boxes: Box[] = [];
     const label = (text: string, at: Pt, size: number, alpha: number, anchor: [number, number] = [0, 1]): void => {
       const t = new Text({ text, style: { fontFamily: 'JetBrains Mono', fontSize: 48, fill: C.white } });
       t.anchor.set(...anchor);
       t.scale.set((size * px) / 48);
       t.position.set(at[0], at[1]);
       t.alpha = alpha;
-      this.markLabels.addChild(t);
+      // A faint backing in the board's colour, so a label stays readable where lines cross it.
+      const [x0, y0, x1, y1] = boxOf(text, size, at, anchor);
+      const back = new Graphics().roundRect(x0 - 3 * px, y0 - 1.5 * px, x1 - x0 + 6 * px, y1 - y0 + 3 * px, 3 * px).fill({ color: C.board, alpha: 0.72 });
+      this.markLabels.addChild(back, t);
     };
+    for (const sh of this.marks.field?.f.shapes ?? []) {
+      g.rect(sh.x_mm, sh.y_mm, sh.w_mm, sh.h_mm).fill({ color: C.white, alpha: 0.12 }).stroke({ width: 1.5 * px, color: C.white, alpha: 0.95 });
+      const spot: Pt = [sh.x_mm + sh.w_mm / 2, sh.y_mm + sh.h_mm + 6 * px];
+      placed.push(spot);
+      boxes.push(boxOf(sh.label, 10.5, spot, [0.5, 0]));
+      label(sh.label, spot, 10.5, 0.9, [0.5, 0]);
+    }
     // Map contours: one hairline per level, labelled once where the line is furthest right (inside the view).
     this.fieldSegs.forEach(({ level, segs }, i) => {
       const strong = i === this.fieldSegs.length - 1 || /closes|opens/.test(level.label);
       for (const [x1, y1, x2, y2] of segs) g.moveTo(x1, y1).lineTo(x2, y2);
       g.stroke({ width: (strong ? 1.5 : 1) * px, color: C.white, alpha: strong ? 0.95 : 0.55 });
-      // Labelled once, centred above the line's highest point (lines are closed loops or run to the board edge).
-      const tip = segs.reduce((a, c) => (Math.min(c[1], c[3]) < Math.min(a[1], a[3]) ? c : a));
-      const at: Pt = tip[1] <= tip[3] ? [tip[0], tip[1]] : [tip[2], tip[3]];
-      const spot: Pt = [at[0], at[1] - 3 * px];
-      if (free(spot, 110)) { placed.push(spot); label(level.label, spot, 10.5, strong ? 1 : 0.75, [0.5, 1]); }
+      // Labelled once, at the line's top, left, bottom or right: the first spot in view, off parts and other labels.
+      const ends = segs.flatMap(([x1, y1, x2, y2]): Pt[] => [[x1, y1], [x2, y2]]);
+      const by = (k: (p: Pt) => number) => ends.reduce((a, c) => (k(c) < k(a) ? c : a));
+      type Try = { at: Pt; anchor: [number, number] };
+      const tries: Try[] = ([
+        { at: by((p) => p[1]), anchor: [0.5, 1] }, { at: by((p) => p[0]), anchor: [1, 0.5] },
+        { at: by((p) => -p[1]), anchor: [0.5, 0] }, { at: by((p) => -p[0]), anchor: [0, 0.5] },
+      ] as Try[]).map(({ at, anchor }) => ({ at: [at[0] + (anchor[0] - 0.5) * -6 * px, at[1] + (anchor[1] - 0.5) * -6 * px] as Pt, anchor }));
+      const box = (t: Try) => boxOf(level.label, 10.5, t.at, t.anchor);
+      const inView = (t: Try) => { const [x0, y0, x1, y1] = box(t); return x0 > view[0] && x1 < view[2] && y0 > view[1] && y1 < view[3]; };
+      const clear = (t: Try) => !boxes.some((c) => hits(box(t), c));
+      const offParts = (t: Try) => !courts.some((c) => hits(box(t), c));
+      const pick = tries.find((t) => inView(t) && clear(t) && offParts(t)) ?? tries.find((t) => inView(t) && clear(t));
+      if (pick) { boxes.push(box(pick)); placed.push(pick.at); label(level.label, pick.at, 10.5, strong ? 1 : 0.75, pick.anchor); }
     });
-    for (const sh of this.marks.field?.f.shapes ?? []) {
-      g.rect(sh.x_mm, sh.y_mm, sh.w_mm, sh.h_mm).fill({ color: C.white, alpha: 0.12 }).stroke({ width: 1.5 * px, color: C.white, alpha: 0.95 });
-      const spot: Pt = [sh.x_mm + sh.w_mm / 2, sh.y_mm + sh.h_mm + 6 * px];
-      placed.push(spot);
-      label(sh.label, spot, 10.5, 0.9, [0.5, 0]);
-    }
     for (const n of this.marks.nets) {
       for (const t of b.tracks) if (t.net === n.name) g.moveTo(t.x1_mm, t.y1_mm).lineTo(t.x2_mm, t.y2_mm).stroke({ width: t.width_mm + 0.06, color: C.white, cap: 'round', alpha: 0.95 });
       for (const f of b.footprints) for (const p of f.pads) if (p.net === n.name) g.poly(rectPoly(p.x_mm, p.y_mm, p.w_mm, p.h_mm, p.rot_deg)).fill({ color: C.white, alpha: 0.9 });
