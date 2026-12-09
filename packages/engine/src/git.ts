@@ -12,8 +12,16 @@ export const headCommit = (dir: string): Promise<string> => git(dir, 'rev-parse'
 
 /** Design files with uncommitted edits (tracked or untracked). */
 export async function dirtyDesignFiles(dir: string): Promise<string[]> {
-  const out = await git(dir, 'status', '--porcelain', '--', '*.kicad_pcb', '*.kicad_sch', '*.kicad_pro');
-  return out ? out.split('\n').map((l) => l.slice(3)) : [];
+  // -z: paths unquoted and NUL-separated (non-ASCII names, renames).
+  const { stdout } = await run('git', ['status', '--porcelain', '-z', '--', '*.kicad_pcb', '*.kicad_sch', '*.kicad_pro'], { cwd: dir, maxBuffer: 64 * 1024 * 1024 });
+  const recs = stdout.split('\0').filter(Boolean);
+  const files: string[] = [];
+  for (let i = 0; i < recs.length; i++) {
+    const rec = recs[i]!;
+    files.push(rec.slice(3));
+    if (rec[0] === 'R' || rec[0] === 'C') files.push(recs[++i]!); // rename: the old path follows
+  }
+  return files;
 }
 
 /** Map of Copperline change id -> commit, from the Copperline-Change trailers in the log. */
@@ -21,8 +29,8 @@ export async function changeCommits(dir: string): Promise<Map<string, string>> {
   const out = await git(dir, 'log', '--format=%H %(trailers:key=Copperline-Change,valueonly,separator=%x2C)');
   const map = new Map<string, string>();
   for (const line of out.split('\n')) {
-    const [hash, id] = line.split(' ');
-    if (hash && id) map.set(id.trim(), hash);
+    const [hash, ids] = line.split(' ');
+    for (const id of (ids ?? '').split(',')) if (hash && id.trim()) map.set(id.trim(), hash);
   }
   return map;
 }

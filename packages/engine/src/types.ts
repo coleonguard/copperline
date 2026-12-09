@@ -18,9 +18,12 @@ export interface Change {
   commit?: string;
   created_ms: number;
   reason?: string;
+  /** The thread whose action button created this proposal. */
+  thread?: string;
 }
 export type EngineEvent =
   | { type: 'change'; change: Change }
   | { type: 'board'; board: Board }
   | { type: 'mode'; mode: Mode }
-  | { type: 'focus'; note: string; x_mm?: number; y_mm?: number; ref?: string };
+  | { type: 'focus'; note: string; x_mm?: number; y_mm?: number; ref?: string; check?: string; item?: number }
+  | { type: 'thread'; thread: import('./threads.js').Thread };

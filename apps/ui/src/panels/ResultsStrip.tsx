@@ -2,7 +2,9 @@ import { AnimatePresence, motion } from 'motion/react';
 import { headline, shownVerdict } from '../describe';
 import type { EvidenceView } from '../types';
 
-export function ResultsStrip({ evidence, onSelect }: { evidence: EvidenceView[]; onSelect?: (check: string) => void }) {
+export function ResultsStrip({ evidence: shown, onSelect, connected = true }: { evidence: EvidenceView[]; onSelect?: (check: string) => void; connected?: boolean }) {
+  // Without the studio we cannot know the results are current.
+  const evidence = connected ? shown : shown.map((v) => ({ ...v, stale: true }));
   return (
     <section className="results" aria-label="Results">
       {evidence.map((v) => {

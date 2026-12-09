@@ -23,6 +23,14 @@ describe('reduce', () => {
     expect(s.history[0]!.id).toBe('outside-1');
   });
 
+  it('drops the banner without a history entry when the outside edit is undone', () => {
+    const outside = change({ id: 'outside-2', author: { kind: 'outside' }, ops: [], summary: 'Edited outside the studio' });
+    let s = reduce(loaded, { type: 'event', event: { type: 'change', change: outside } });
+    s = reduce(s, { type: 'event', event: { type: 'change', change: { ...outside, state: 'rejected' } } });
+    expect(s.outside).toBeNull();
+    expect(s.history).toHaveLength(0);
+  });
+
   it('replaces evidence for one check and remembers the previous board', () => {
     let s = reduce(loaded, { type: 'event', event: { type: 'evidence', evidence: ev({ verdict: 'fail' }) } });
     expect(s.evidence).toHaveLength(1);

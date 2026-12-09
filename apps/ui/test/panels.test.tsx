@@ -14,6 +14,12 @@ describe('ResultsStrip', () => {
     expect(screen.queryByText('pass')).toBeNull();
   });
 
+  it('shows every verdict as unknown while the studio is unreachable', () => {
+    render(<ResultsStrip evidence={[ev({ verdict: 'pass' })]} connected={false} />);
+    expect(screen.getByText('unknown')).toBeTruthy();
+    expect(screen.queryByText('pass')).toBeNull();
+  });
+
   it('marks a metric that got worse', () => {
     render(<ResultsStrip evidence={[ev({ regressions: ['errors'] })]} />);
     expect(screen.getByText('worse')).toBeTruthy();

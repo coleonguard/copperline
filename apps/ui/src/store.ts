@@ -54,6 +54,7 @@ export function reduce(s: State, a: Action): State {
       switch (e.type) {
         case 'change':
           if (e.change.author.kind === 'outside' && e.change.state === 'proposed') return { ...s, outside: e.change };
+          if (e.change.author.kind === 'outside' && e.change.state === 'rejected') return { ...s, outside: null }; // undone
           return { ...s, history: upsert(s.history, e.change), outside: e.change.author.kind === 'outside' ? null : s.outside };
         case 'board': return { ...s, prevBoard: s.board, board: e.board };
         case 'mode': return { ...s, mode: e.mode };

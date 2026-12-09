@@ -62,7 +62,7 @@ export function App() {
             {view !== 'layout' ? <div className="pane"><SchematicView board={s.board} selection={s.selection} onSelect={studio.select} /></div> : null}
             {s.error ? <div className="toast" role="alert"><span className="bad">{s.error}</span><button className="tb" onClick={studio.dismissError}>Dismiss</button></div> : null}
           </div>
-          <ResultsStrip evidence={s.evidence} />
+          <ResultsStrip evidence={s.evidence} connected={s.connected} />
         </main>
         {diff ? <DiffOverlay key={diff.id} change={diff} board={s.board} evidence={s.evidence} onClose={() => setDiffId(null)}
             onAccept={(id) => { setDiffId(null); studio.accept(id); }} onReject={(id) => { setDiffId(null); studio.reject(id); }} />

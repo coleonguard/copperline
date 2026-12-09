@@ -1,4 +1,4 @@
-import { mkdtempSync, statSync } from 'node:fs';
+import { mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -70,6 +70,20 @@ describe('server', () => {
     expect(drc.at(-1)).toBe(false);
     ws.close();
   });
+
+  it('marks evidence stale when a check input changes outside the studio', async () => {
+    const ws = new WebSocket(s.url.replace('http', 'ws') + `/api/events?token=${s.token}`);
+    await new Promise((r) => ws.on('open', r));
+    await api('/api/checks/run', { only: ['drc'] });
+    const staleDrc = new Promise<void>((resolve) => ws.on('message', (m) => {
+      const e = JSON.parse(String(m)) as { type: string; evidence?: { check: string; stale: boolean } };
+      if (e.type === 'evidence' && e.evidence!.check === 'drc' && e.evidence!.stale) resolve();
+    }));
+    const file = join(s.project.dir, 'copperline/waivers.json');
+    writeFileSync(file, readFileSync(file, 'utf8').replace('"waivers"', '"waivers" '));
+    await staleDrc;
+    ws.close();
+  }, 20_000);
 
   it('refuses a WebSocket without the token', async () => {
     const ws = new WebSocket(s.url.replace('http', 'ws') + '/api/events?token=nope');

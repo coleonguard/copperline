@@ -1,3 +1,4 @@
+import { watch } from 'node:fs';
 import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -81,6 +82,15 @@ export async function startServer(opts: ServerOptions): Promise<Running> {
   project.events.on((e) => { if (e.type === 'board') refresh(); });
   if (opts.runOnStart !== false) refresh();
   const stopWatching = project.watch();
+  // Any check input can change outside the studio (a KiCad save, waivers, sourcing files): re-hash
+  // and re-run on every such change, so an old verdict never stands for a new input.
+  let inputsTimer: NodeJS.Timeout | undefined;
+  const IGNORE = /^(\.git|\.copperline-cache|node_modules)(\/|$)|^copperline\/(threads\.json|out\/)|\.tmp$/;
+  const inputsWatcher = watch(opts.dir, { recursive: true }, (_e, name) => {
+    if (!name || IGNORE.test(String(name))) return;
+    clearTimeout(inputsTimer);
+    inputsTimer = setTimeout(refresh, 400);
+  });
   await project.checkOutside();
 
   const state = async () => ({
@@ -173,6 +183,8 @@ export async function startServer(opts: ServerOptions): Promise<Running> {
   return {
     url, token, project,
     close: async () => {
+      clearTimeout(inputsTimer);
+      inputsWatcher.close();
       stopWatching();
       for (const c of clients) c.terminate();
       wss.close();

@@ -9,6 +9,7 @@ import { applyOps } from './ops.js';
 import { decide } from './policy.js';
 import { Queue } from './queue.js';
 import { watchDesignFiles } from './watcher.js';
+import { type Activity, type ActionInput, type Anchor, checkActions, type Message, readThreads, type Thread, writeThreads } from './threads.js';
 import type { Author, Change, EngineEvent, Mode, Op } from './types.js';
 
 export const AGENT_TRAILER = (name: string): string => `Co-Authored-By: ${name} (via Copperline) <noreply@copperline.invalid>`;
@@ -20,10 +21,16 @@ export class Project {
   protected currentBoard: Board;
   private currentMode: Mode = 'watch';
   private outside: Change | undefined;
+  private threadList: Thread[];
+  private activity: Activity[] = [];
+  private waiters = new Set<() => void>();
+  /** The commit the studio last saw or made; anything else at HEAD moved outside the studio. */
+  private knownHead = '';
 
   protected constructor(readonly dir: string, readonly pcbFile: string, changes: Change[], board: Board, protected readonly clock: () => number) {
     this.changes = changes;
     this.currentBoard = board;
+    this.threadList = readThreads(dir);
   }
 
   static async open(dir: string, clock: () => number = Date.now): Promise<Project> {
@@ -32,7 +39,9 @@ export class Project {
     const pcbFile = pcbs[0]!;
     const commits = await changeCommits(dir);
     const changes = readHistory(dir).map((c) => (commits.has(c.id) ? { ...c, commit: commits.get(c.id)! } : c));
-    return new this(dir, pcbFile, changes, readBoard(readFileSync(join(dir, pcbFile), 'utf8')), clock);
+    const p = new this(dir, pcbFile, changes, readBoard(readFileSync(join(dir, pcbFile), 'utf8')), clock);
+    p.knownHead = await headCommit(dir);
+    return p;
   }
 
   board(): Board { return this.currentBoard; }
@@ -43,37 +52,169 @@ export class Project {
   }
   /** Newest first. */
   history(): Change[] { return [...this.changes].reverse(); }
-  focus(note: string, where: { ref?: string; x_mm?: number; y_mm?: number } = {}): void {
+  focus(note: string, where: { ref?: string; x_mm?: number; y_mm?: number; check?: string; item?: number } = {}): void {
     this.events.emit({ type: 'focus', note, ...where });
   }
 
-  submit(author: Author, ops: Op[], summary: string): Promise<Change> {
-    return this.queue.run(async () => {
-      const change: Change = { id: randomUUID().slice(0, 8), author, ops, summary, state: 'proposed', base_commit: await headCommit(this.dir), created_ms: this.clock() };
-      if (decide(author, ops, this.currentMode, this.currentBoard) === 'propose') {
+  submit(author: Author, ops: Op[], summary: string, opts: { propose?: boolean; thread?: string } = {}): Promise<Change> {
+    return this.queue.run(() => this.submitNow(author, ops, summary, opts));
+  }
+
+  private async submitNow(author: Author, ops: Op[], summary: string, opts: { propose?: boolean; thread?: string }): Promise<Change> {
+    if (author.kind === 'agent' && (/[\r\n<>]/.test(author.name) || !author.name.trim() || author.name.length > 64)) {
+      throw new Error('agent name must be one line of at most 64 characters, without < or >');
+    }
+    await this.syncHead();
+    {
+      const change: Change = { id: randomUUID().slice(0, 8), author, ops, summary, state: 'proposed', base_commit: await headCommit(this.dir), created_ms: this.clock(),
+        ...(opts.thread ? { thread: opts.thread } : {}) };
+      if (opts.propose || decide(author, ops, this.currentMode, this.currentBoard) === 'propose') {
         // Check the ops fit the board now, so a proposal that can never apply is rejected at once.
         try { applyOps(this.readPcb(), ops); } catch (e) { return this.record({ ...change, state: 'rejected', reason: errorText(e) }); }
         return this.record(change);
       }
       return this.applyChange(change);
-    });
+    }
   }
 
+  /** The person accepts a proposal. */
   accept(id: string): Promise<Change> {
     return this.queue.run(async () => {
-      const change = this.find(id);
-      if (change.state === 'out_of_date') throw new Error('proposal is out of date');
-      if (change.state !== 'proposed') throw new Error(`change ${id} is ${change.state}, not proposed`);
-      return this.applyChange(change, true);
+      const done = await this.acceptNow(id);
+      this.note({ kind: 'accepted', change: id, ...(done.thread ? { thread: done.thread } : {}) });
+      return done;
     });
   }
 
+  /** The person rejects a proposal. */
   reject(id: string, reason?: string): Promise<Change> {
     return this.queue.run(async () => {
-      const change = this.find(id);
-      if (change.state !== 'proposed' && change.state !== 'out_of_date') throw new Error(`change ${id} is ${change.state}, not proposed`);
-      return this.record({ ...change, state: 'rejected', ...(reason ? { reason } : {}) });
+      const done = this.rejectNow(id, reason);
+      this.note({ kind: 'rejected', change: id, ...(reason ? { text: reason } : {}), ...(done.thread ? { thread: done.thread } : {}) });
+      return done;
     });
+  }
+
+  private async acceptNow(id: string): Promise<Change> {
+    await this.syncHead();
+    const change = this.find(id);
+    if (change.state === 'out_of_date') throw new Error('proposal is out of date');
+    if (change.state !== 'proposed') throw new Error(`change ${id} is ${change.state}, not proposed`);
+    return this.applyChange(change, true);
+  }
+
+  private rejectNow(id: string, reason?: string): Change {
+    const change = this.find(id);
+    if (change.state !== 'proposed' && change.state !== 'out_of_date') throw new Error(`change ${id} is ${change.state}, not proposed`);
+    return this.record({ ...change, state: 'rejected', ...(reason ? { reason } : {}) });
+  }
+
+  // ---- Threads -------------------------------------------------------------------------------
+
+  threads(): Thread[] { return this.threadList.map((t) => structuredClone(t)); }
+
+  /** Starts a thread. A null anchor is the general conversation. */
+  comment(author: Author, anchor: Anchor, text: string): Promise<Thread> {
+    return this.queue.run(async () => {
+      if (anchor && 'ref' in anchor && anchor.ref && !('check' in anchor) && !this.currentBoard.footprints.some((f) => f.ref === anchor.ref)) {
+        throw new Error(`no part ${anchor.ref} on the board`);
+      }
+      if (!text.trim()) throw new Error('message is empty');
+      const thread: Thread = { id: randomUUID().slice(0, 8), anchor, resolved: false, created_ms: this.clock(), messages: [] };
+      this.threadList.push(thread);
+      return this.postNow(thread, author, text, []);
+    });
+  }
+
+  /** Adds a message. Agent actions with ops become proposals tied to the thread. */
+  say(threadId: string, author: Author, text: string, actions: ActionInput[] = []): Promise<Thread> {
+    return this.queue.run(async () => {
+      const thread = this.thread(threadId);
+      checkActions(actions);
+      if (!text.trim() && actions.length === 0) throw new Error('message is empty');
+      if (actions.length && author.kind !== 'agent') throw new Error('only the agent offers actions');
+      const made = [];
+      for (const a of actions) {
+        if (!a.ops) { made.push({ label: a.label.trim() }); continue; }
+        const change = await this.submitNow(author, a.ops, a.summary ?? a.label, { propose: true, thread: threadId });
+        if (change.state === 'rejected') throw new Error(`action "${a.label}" cannot apply: ${change.reason ?? 'rejected'}`);
+        made.push({ label: a.label.trim(), change_id: change.id });
+      }
+      return this.postNow(thread, author, text, made);
+    });
+  }
+
+  /** The person presses an action button. */
+  act(threadId: string, messageId: string, index: number): Promise<Thread> {
+    return this.queue.run(async () => {
+      const thread = this.thread(threadId);
+      const msg = thread.messages.find((m) => m.id === messageId);
+      const action = msg?.actions[index];
+      if (!msg || !action) throw new Error(`no action ${index} on message ${messageId}`);
+      if (msg.actions.some((a) => a.chosen)) throw new Error('this question is already answered');
+      if (action.change_id) {
+        await this.acceptNow(action.change_id);
+        this.note({ kind: 'accepted', change: action.change_id, thread: threadId, text: action.label });
+        for (const other of msg.actions) {
+          if (other !== action && other.change_id && this.find(other.change_id).state === 'proposed') this.rejectNow(other.change_id, `chose "${action.label}"`);
+        }
+      }
+      action.chosen = true;
+      return action.change_id ? this.saveThread(thread) : this.postNow(thread, { kind: 'person' }, action.label, []);
+    });
+  }
+
+  resolve(threadId: string, resolved: boolean): Promise<Thread> {
+    return this.queue.run(async () => {
+      const thread = this.thread(threadId);
+      thread.resolved = resolved;
+      if (resolved) this.note({ kind: 'resolved', thread: threadId });
+      return this.saveThread(thread);
+    });
+  }
+
+  // ---- Activity for a waiting agent ----------------------------------------------------------
+
+  activitySeq(): number { return this.activity.at(-1)?.seq ?? 0; }
+
+  /** Person activity after `after`; waits up to `timeout_ms` for some if there is none yet. */
+  async waitForActivity(after: number, timeout_ms: number): Promise<Activity[]> {
+    const pending = () => this.activity.filter((a) => a.seq > after);
+    if (pending().length) return pending();
+    await new Promise<void>((resolve) => {
+      const done = () => { clearTimeout(timer); this.waiters.delete(done); resolve(); };
+      const timer = setTimeout(done, timeout_ms);
+      this.waiters.add(done);
+    });
+    return pending();
+  }
+
+  private note(a: Omit<Activity, 'seq' | 'at_ms'>): void {
+    this.activity.push({ seq: this.activitySeq() + 1, at_ms: this.clock(), ...a });
+    if (this.activity.length > 500) this.activity.splice(0, this.activity.length - 500);
+    for (const w of [...this.waiters]) w();
+  }
+
+  private thread(id: string): Thread {
+    const t = this.threadList.find((x) => x.id === id);
+    if (!t) throw new Error(`no thread ${id}`);
+    return t;
+  }
+
+  private postNow(thread: Thread, author: Author, text: string, actions: Message['actions']): Thread {
+    thread.messages.push({ id: randomUUID().slice(0, 8), author, text: text.trim(), at_ms: this.clock(), actions });
+    if (author.kind === 'person') {
+      thread.resolved = false;
+      this.note({ kind: 'message', thread: thread.id, text: text.trim() });
+    }
+    return this.saveThread(thread);
+  }
+
+  private saveThread(thread: Thread): Thread {
+    writeThreads(this.dir, this.threadList);
+    const copy = structuredClone(thread);
+    this.events.emit({ type: 'thread', thread: copy });
+    return copy;
   }
 
   /** The edit made outside the studio that is waiting to be adopted, if any. */
@@ -86,8 +227,16 @@ export class Project {
 
   /** Look for design files the studio did not write; announce them once as an outside change. */
   async checkOutside(): Promise<Change | undefined> {
+    await this.syncHead();
     const dirty = await dirtyDesignFiles(this.dir);
-    if (!dirty.length) { this.outside = undefined; return undefined; }
+    if (!dirty.length) {
+      if (this.outside) {
+        // The edit was undone: tell clients the banner can go.
+        this.events.emit({ type: 'change', change: { ...this.outside, state: 'rejected', reason: 'the outside edit was undone' } });
+        this.outside = undefined;
+      }
+      return undefined;
+    }
     if (!this.outside) {
       this.outside = { id: 'outside-' + randomUUID().slice(0, 6), author: { kind: 'outside' }, ops: [], summary: 'Edited outside the studio',
         state: 'proposed', base_commit: await headCommit(this.dir), created_ms: this.clock() };
@@ -113,6 +262,7 @@ export class Project {
       this.changes.push(change);
       writeHistory(this.dir, this.changes);
       change.commit = await commit(this.dir, [...dirty, HISTORY_FILE], `${change.summary}\n\nCopperline-Change: ${change.id}`);
+      this.knownHead = change.commit;
       this.currentBoard = readBoard(this.readPcb());
       this.events.emit({ type: 'change', change });
       this.events.emit({ type: 'board', board: this.currentBoard });
@@ -137,6 +287,24 @@ export class Project {
     return change;
   }
 
+  /** If HEAD moved outside the studio, re-read the board and outdate open proposals. */
+  private async syncHead(): Promise<void> {
+    const head = await headCommit(this.dir);
+    if (!this.knownHead || head === this.knownHead) { this.knownHead = head; return; }
+    this.knownHead = head;
+    const commits = await changeCommits(this.dir);
+    for (const c of this.changes) {
+      if (c.state === 'proposed') {
+        Object.assign(c, { state: 'out_of_date', reason: 'the project changed outside the studio (commit, pull or checkout)' });
+        this.events.emit({ type: 'change', change: c });
+      }
+      if (c.state === 'applied' && commits.has(c.id)) c.commit = commits.get(c.id)!;
+    }
+    writeHistory(this.dir, this.changes);
+    this.currentBoard = readBoard(this.readPcb());
+    this.events.emit({ type: 'board', board: this.currentBoard });
+  }
+
   private async applyChange(change: Change, accepting = false): Promise<Change> {
     if ((await dirtyDesignFiles(this.dir)).length) throw new Error('outside edits pending: adopt or discard them first');
     let text: string;
@@ -150,6 +318,8 @@ export class Project {
       }
       return this.record({ ...change, state: 'rejected', reason: errorText(e) });
     }
+    const oldText = this.readPcb();
+    const oldChanges = this.changes.map((c) => ({ ...c }));
     writeFileSync(join(this.dir, this.pcbFile), text);
     const applied: Change = { ...change, state: 'applied' };
     const i = this.changes.findIndex((c) => c.id === change.id);
@@ -157,11 +327,31 @@ export class Project {
     writeHistory(this.dir, this.changes);
     const trailers = [`Copperline-Change: ${change.id}`];
     if (change.author.kind === 'agent') trailers.push(AGENT_TRAILER(change.author.name));
-    applied.commit = await commit(this.dir, [this.pcbFile, HISTORY_FILE], `${change.summary}\n\n${trailers.join('\n')}`);
+    try {
+      applied.commit = await commit(this.dir, [this.pcbFile, HISTORY_FILE], `${change.summary}\n\n${trailers.join('\n')}`);
+    } catch (e) {
+      // Put everything back so the failed edit does not turn into an "outside" edit.
+      writeFileSync(join(this.dir, this.pcbFile), oldText);
+      this.changes = oldChanges;
+      writeHistory(this.dir, this.changes);
+      await restoreIndex(this.dir, [this.pcbFile, HISTORY_FILE]);
+      throw new Error(`git commit failed: ${errorText(e)}`);
+    }
+    this.knownHead = applied.commit;
     this.currentBoard = readBoard(text);
     this.events.emit({ type: 'change', change: applied });
     this.events.emit({ type: 'board', board: this.currentBoard });
     return applied;
+  }
+}
+
+/** Unstage files after a failed commit, and drop history.jsonl again if it was never committed. */
+async function restoreIndex(dir: string, files: string[]): Promise<void> {
+  const { git } = await import('./git.js');
+  for (const f of files) {
+    const tracked = await git(dir, 'ls-tree', '--name-only', 'HEAD', '--', f); // in the last commit, not just staged
+    await git(dir, 'reset', '-q', '--', f).catch(() => undefined);
+    if (!tracked) { const { rmSync } = await import('node:fs'); rmSync(join(dir, f), { force: true }); }
   }
 }
 
