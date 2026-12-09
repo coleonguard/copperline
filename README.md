@@ -84,7 +84,8 @@ so history is ordinary git.
   The LCSC number comes from an `LCSC` property on the footprint, or from `sourcing/jlc-parts.csv` matched
   through `intended-netlist.json`. EasyEDA's model sits on EasyEDA's footprint, so it is placed by matching
   EasyEDA's pads to the board's by pad number (least-squares rotation and offset). A fit worse than
-  0.25 mm means a different footprint: the part stays a grey box and the reason shows on hover.
+  0.25 mm means a different footprint: the part stays a grey box and the reason shows on hover. When the
+  pad numbers differ but the pad count matches, it tries the pad positions alone at the four right angles.
   Nothing goes online except that command.
 
 ## Run it
@@ -141,8 +142,10 @@ results drawer and the JLCPCB export, and saves the screenshots in `docs/design/
 - Placement rotations in `cpl.csv` are KiCad's. Check every part in JLCPCB's placement preview.
 - The export has not been sent through a real JLCPCB order yet.
 - No autorouter, placement search or ratsnest yet.
-- EasyEDA models have not been fetched for the fixture yet, so the pad matching has only run on test data.
-  EasyEDA's `c_rotation` is applied about x, then y, then z; that order and its signs are unverified.
+- EasyEDA models on the fixture (fetched 2026-12-09): U1, U9 and U10 fit by pad number within 0.03 mm;
+  SW4/SW5 number their pins 1-4 against the board's 1,1,2,2, so they fit by pad positions (0.025 mm) and
+  could be half a turn out, which a symmetric switch hides. J9 is do-not-place, with no LCSC number.
+  None of these five uses `c_rotation`, so its order (x, then y, then z) and signs are still unverified.
 - Thermal and magnet results are models: steady state in still air with package-default θ values, and a
   free-space field with no steel door or enclosure. The bench decides. The thermal map is computed at
   0.3 mm and drawn at 0.6 mm.

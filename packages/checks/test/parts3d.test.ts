@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
-  fetchLcscModel, lcscByRef, parseEasyEda, partModels, registerPads, splitObj, type ModelPad,
+  fetchLcscModel, registerByShape, lcscByRef, parseEasyEda, partModels, registerPads, splitObj, type ModelPad,
 } from '../src/parts3d.js';
 import { tempCopy } from './helpers.js';
 
@@ -103,6 +103,24 @@ describe('pad registration', () => {
     const board = [{ number: '1', x: 0, y: 0 }, { number: '2', x: 9, y: 0 }, { number: '3', x: 0, y: 7 }];
     expect(registerPads(model, board, false)!.rms_mm).toBeGreaterThan(1);
     expect(registerPads(model, [{ number: '1', x: 0, y: 0 }], false)).toBeNull();
+  });
+});
+
+describe('pad registration by shape', () => {
+  it('places a switch whose pins EasyEDA numbers 1-4 where the board numbers the pairs 1,1,2,2', () => {
+    // EasyEDA's TS-1187A pads (y up), and the board's SW5 (rotated 90 degrees), from the real files.
+    const m = [{ number: '1', x: -3, y: 1.85 }, { number: '2', x: 3, y: 1.85 }, { number: '3', x: -3, y: -1.85 }, { number: '4', x: 3, y: -1.85 }];
+    const b = [{ number: '1', x: 190.53, y: 147 }, { number: '1', x: 190.53, y: 141 }, { number: '2', x: 194.28, y: 147 }, { number: '2', x: 194.28, y: 141 }];
+    expect(registerPads(m, b, false)!.rms_mm).toBeGreaterThan(0.25);
+    const r = registerByShape(m, b, false)!;
+    expect(r.rms_mm).toBeLessThan(0.05);
+    const [x, y] = r.apply(0, 0);
+    expect(x).toBeCloseTo(192.405, 2);
+    expect(y).toBeCloseTo(144, 2);
+  });
+
+  it('gives up when the pad counts differ', () => {
+    expect(registerByShape([{ number: '1', x: 0, y: 0 }, { number: '2', x: 1, y: 0 }], [{ number: '1', x: 0, y: 0 }], false)).toBeNull();
   });
 });
 

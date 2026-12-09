@@ -163,6 +163,33 @@ export function registerPads(model: ModelPad[], board: ModelPad[], bottom: boole
   return { rot_deg: (th * 180) / Math.PI, mirror: bottom, rms_mm: Math.sqrt(e / n), matched: n, apply };
 }
 
+/**
+ * For footprints that number their pads differently (a switch with pins 1-4 against pairs 1,1,2,2): match pad
+ * positions alone, trying the four right-angle turns, centres aligned. Pin 1 is not known this way, so a part
+ * placed like this can be half a turn out when its pads are symmetric.
+ */
+export function registerByShape(model: ModelPad[], board: ModelPad[], bottom: boolean): Registration | null {
+  if (model.length < 2 || model.length !== board.length) return null;
+  const s = bottom ? -1 : 1;
+  const mean = (ps: [number, number][]) => [ps.reduce((a, p) => a + p[0], 0) / ps.length, ps.reduce((a, p) => a + p[1], 0) / ps.length] as const;
+  const local = model.map((p) => [s * p.x, -p.y] as [number, number]);
+  const lm = mean(local);
+  const bm = mean(board.map((p) => [p.x, p.y]));
+  let best: Registration | null = null;
+  for (const deg of [0, 90, 180, 270]) {
+    const [c, sn] = [Math.round(Math.cos((deg * Math.PI) / 180)), Math.round(Math.sin((deg * Math.PI) / 180))];
+    const turn = ([x, y]: [number, number]): [number, number] => [c * (x - lm[0]) - sn * (y - lm[1]) + bm[0], sn * (x - lm[0]) + c * (y - lm[1]) + bm[1]];
+    let e = 0;
+    for (const p of local) {
+      const [x, y] = turn(p);
+      e += Math.min(...board.map((q) => (q.x - x) ** 2 + (q.y - y) ** 2));
+    }
+    const rms = Math.sqrt(e / local.length);
+    if (!best || rms < best.rms_mm - 1e-9) best = { rot_deg: deg, mirror: bottom, rms_mm: rms, matched: local.length, apply: (x, y) => turn([s * x, -y]) };
+  }
+  return best;
+}
+
 /** Shell-style match (`*`, `?`, `[..]`), as the sourcing list uses. */
 function glob(pattern: string): RegExp {
   let re = '';
@@ -252,6 +279,8 @@ export interface PlacedModel {
   ref: string;
   lcsc: string;
   source: string;
+  /** How the model was lined up: by pad numbers, or by pad positions when the numbering differs. */
+  placed_by: string;
   /** Row-major 4x4: the OBJ's raw vertices (mm) -> the 3D view's scene (x = board x, y = height, z = board y, mm). */
   matrix: number[];
   rms_mm: number;
@@ -287,7 +316,13 @@ export function partModels(dir: string, cache: string, refs: string[]): PartMode
     let part: EasyEdaPart;
     try { part = parseEasyEda(JSON.parse(readFileSync(join(d, 'component.json'), 'utf8'))); } catch (e) { unplaced.push({ ref, reason: `${code}: ${(e as Error).message}` }); continue; }
     const bottom = fp.layer === 'B.Cu';
-    const reg = registerPads(part.pads, fp.pads.map((p) => ({ number: p.number, x: p.x_mm, y: p.y_mm })), bottom);
+    const boardPads = fp.pads.map((p) => ({ number: p.number, x: p.x_mm, y: p.y_mm }));
+    let reg = registerPads(part.pads, boardPads, bottom);
+    let how = 'pad numbers';
+    if (!reg || reg.rms_mm > MAX_FIT_MM) {
+      const shape = registerByShape(part.pads, boardPads, bottom);
+      if (shape && shape.rms_mm <= MAX_FIT_MM) { reg = shape; how = 'pad positions (the pad numbers differ)'; }
+    }
     if (!reg) { unplaced.push({ ref, reason: `${code}: EasyEDA's pads don't share numbers with the board's` }); continue; }
     if (reg.rms_mm > MAX_FIT_MM) { unplaced.push({ ref, reason: `${code}: EasyEDA's footprint doesn't match the board's (pads off by ${reg.rms_mm.toFixed(2)} mm)` }); continue; }
     const { min, max } = splitObj(readFileSync(join(d, 'model.obj'), 'utf8'));
@@ -303,7 +338,7 @@ export function partModels(dir: string, cache: string, refs: string[]): PartMode
     const [bx, by] = reg.apply(0, 1);
     const sz = bottom ? -1 : 1;
     const toScene: M4 = [ax - ox, bx - ox, 0, ox, 0, 0, sz, bottom ? 0 : THICK_MM, ay - oy, by - oy, 0, oy, 0, 0, 0, 1];
-    placed.push({ ref, lcsc: code, source: `EasyEDA ${code}`, matrix: mul(toScene, toModel), rms_mm: reg.rms_mm });
+    placed.push({ ref, lcsc: code, source: `EasyEDA ${code}`, placed_by: how, matrix: mul(toScene, toModel), rms_mm: reg.rms_mm });
   }
   return { placed, unplaced };
 }
