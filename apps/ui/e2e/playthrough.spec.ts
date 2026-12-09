@@ -23,7 +23,9 @@ async function boardPoint(page: Page, x_mm: number, y_mm: number) {
   const pts = st.board.outline.flatMap((s) => [s.a, s.b]);
   const xs = pts.map((p) => p[0]); const ys = pts.map((p) => p[1]);
   const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
-  const s = Math.min((box.width - 72) / (x1 - x0), (box.height - 72) / (y1 - y0));
+  // The same padding as scene.ts fit(): room for the layer rail and the top buttons.
+  const padX = box.width > 720 ? 128 : 36; const padY = box.height > 420 ? 60 : 36;
+  const s = Math.min((box.width - 2 * padX) / (x1 - x0), (box.height - 2 * padY) / (y1 - y0));
   const ox = (box.width - (x1 - x0) * s) / 2 - x0 * s;
   const oy = (box.height - (y1 - y0) * s) / 2 - y0 * s;
   return { x: box.x + ox + x_mm * s, y: box.y + oy + y_mm * s };

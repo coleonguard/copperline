@@ -28,7 +28,7 @@ test('results as pictures, on the board, and the board in 3D', async ({ page }) 
   await page.getByRole('img', { name: /Waveform/ }).hover({ position: { x: 420, y: 60 } });
   await shot(page, '02-spice-waveform-and-net');
   await page.locator('tr', { hasText: 'VBUS 4.4 V, cells 2.2 V' }).click();
-  await expect(page.getByText('Worked out by arithmetic, so there is no waveform.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Worked out by arithmetic, so there is no waveform.' })).toBeVisible();
   await shot(page, '03-spice-arithmetic-case');
 
   // Power: loads as bars, parts shaded by sleep current.

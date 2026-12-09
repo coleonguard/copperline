@@ -140,8 +140,10 @@ export class BoardScene {
     const ys = all.map((p) => p[1]);
     const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
     const { width, height } = this.app.screen;
-    const pad = 36;
-    const s = Math.min((width - 2 * pad) / (x1 - x0 || 1), (height - 2 * pad) / (y1 - y0 || 1));
+    // Room for the layer rail on the left and the buttons along the top, when the view is big enough to spare it.
+    const padX = width > 720 ? 128 : 36;
+    const padY = height > 420 ? 60 : 36;
+    const s = Math.min((width - 2 * padX) / (x1 - x0 || 1), (height - 2 * padY) / (y1 - y0 || 1));
     this.world.scale.set(s);
     this.world.position.set((width - (x1 - x0) * s) / 2 - x0 * s, (height - (y1 - y0) * s) / 2 - y0 * s);
     this.viewChanged();

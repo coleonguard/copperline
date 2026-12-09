@@ -11,6 +11,7 @@ import { ResultsStrip } from './panels/ResultsStrip';
 import { TopBar } from './panels/TopBar';
 import { SchematicView } from './schematic/SchematicView';
 import { useStudio } from './store';
+import { Tips } from './ui/Info';
 import { Connect } from './panels/Connect';
 import { anchorLabel, anchorPoint, anchorRef, threadPoint } from './threads/anchor';
 import { GoTo } from './threads/RichText';
@@ -143,6 +144,7 @@ export function App() {
   );
   return (
     <GoTo.Provider value={go}>
+    <Tips>
     <div className="ui app">
       <TopBar project={s.project} mode={s.mode} focus={s.focus} history={s.history} connected={s.connected} now_ms={now} onTakeOver={studio.takeOver} onHandBack={studio.handBack}
         listening={s.listening} agentName={agentName} agents={s.agents} onConnect={() => setConnecting(!connecting)} follow={s.follow} onFollow={studio.setFollow} />
@@ -190,6 +192,7 @@ export function App() {
           : <Inspector board={s.board} selection={s.selection} evidence={s.evidence} onLock={studio.setLock} onSelect={studio.select} />}
       </div>
     </div>
+    </Tips>
     </GoTo.Provider>
   );
 }

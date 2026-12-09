@@ -128,11 +128,11 @@ export function BoardView({ board, layer, selection, proposals, focus, onSelect,
             <span className="swatch" data-layer={l} />{layerLabel(l)}
           </button>
         ))}
-        <span className="dim keys mono">[ ] 0</span>
+
       </nav>
-      <button className={`tb comment-btn${commentMode ? ' solid' : ''}`} aria-pressed={commentMode} title="Comment on the board (C)"
+      <button className={`tb comment-btn${commentMode ? ' solid' : ''}`} aria-pressed={commentMode} data-tip="Comment on a spot or part · C"
         onClick={() => onCommentMode?.(!commentMode)}>{commentMode ? 'Click to place · Esc' : 'Comment'}</button>
-      <button className="tb fit" onClick={() => scene.current?.fit()}>Fit</button>
+      <button className="tb fit" data-tip="Fit the board · 0   Layers · [ ]" onClick={() => scene.current?.fit()}>Fit</button>
     </div>
   );
 }

@@ -1,4 +1,5 @@
 import { motion } from 'motion/react';
+import { Info } from '../ui/Info';
 import { authorLine, describeOp, headline, shownVerdict } from '../describe';
 import type { Board, Change, EvidenceView } from '../types';
 
@@ -8,10 +9,10 @@ export function DiffOverlay({ change, board, evidence, onClose, onAccept, onReje
   return (
     <motion.div className="diff" aria-label="Change diff" initial={{ opacity: 0, x: 8 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.35, ease: [0.2, 0.8, 0.2, 1] }}>
       <div className="row"><span className="cap">Diff</span><button className="tb" onClick={onClose} aria-label="Close diff">Close</button></div>
-      <h3>{change.summary}</h3>
+      <h3 className="row tight"><span className="grow">{change.summary}</span><Info text="Dashed outlines on the board are the proposal; solid parts are the board now." /></h3>
       <div className="dim">{authorLine(change.author)} · on {change.base_commit.slice(0, 7)}</div>
       <ul className="ops">{change.ops.map((op, i) => <li key={i}>{describeOp(op, board)}</li>)}</ul>
-      <p className="dim">The dashed outline on the board is the proposed state; the solid parts are the current board.</p>
+
       <table className="checks">
         <thead><tr><th>Check</th><th>Now</th><th>After</th></tr></thead>
         <tbody>

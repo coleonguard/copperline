@@ -2,6 +2,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { headline, shownVerdict } from '../describe';
 import type { EvidenceView } from '../types';
 import { Mini } from '../viz/Bars';
+import { shortUnit } from '../ui/units';
 
 export function ResultsStrip({ evidence: shown, onSelect, connected = true }: { evidence: EvidenceView[]; onSelect?: (check: string) => void; connected?: boolean }) {
   // Without the studio we cannot know the results are current.
@@ -12,7 +13,8 @@ export function ResultsStrip({ evidence: shown, onSelect, connected = true }: { 
         const h = headline(v);
         const shown = shownVerdict(v);
         return (
-          <button key={v.check} className="cell" onClick={() => onSelect?.(v.check)} title={v.assumptions.join('\n')}>
+          <button key={v.check} className="cell" onClick={() => onSelect?.(v.check)} aria-label={`${v.title}: ${shown.word}`}
+            data-tip={v.stale || v.verdict === 'unknown' ? `${v.title}: not known yet` : `${h.value} ${h.unit}`}>
             <span className="cap">{v.title}</span>
             <span className="big">
               <AnimatePresence mode="popLayout" initial={false}>
@@ -21,11 +23,11 @@ export function ResultsStrip({ evidence: shown, onSelect, connected = true }: { 
                   {v.stale || v.verdict === 'unknown' ? '—' : h.value}
                 </motion.span>
               </AnimatePresence>
-              <span className="unit">{v.stale || v.verdict === 'unknown' ? '' : h.unit}</span>
+              <span className="unit">{v.stale || v.verdict === 'unknown' ? '' : shortUnit(h.unit)}</span>
             </span>
             <span className="verdict">
               <span className={shown.tone}>{shown.word}</span>
-              {v.regressions.length > 0 && !v.stale ? <span className="worse" title={`Worse than the last pass: ${v.regressions.join(', ')}`}>worse</span> : null}
+              {v.regressions.length > 0 && !v.stale ? <span className="worse" data-tip={`Worse than the last pass: ${v.regressions.join(', ')}`}>worse</span> : null}
             </span>
             <Mini v={v} />
           </button>

@@ -56,7 +56,8 @@ test('an agent shows the person things, and the person connects a second agent',
   await page.getByRole('button', { name: 'Connect agent' }).click();
   const panel = page.getByRole('dialog', { name: 'Connect an agent' });
   await panel.getByLabel('Agent name').fill('reviewer');
-  await panel.getByRole('checkbox', { name: 'apply' }).uncheck();
+  await panel.getByRole('switch', { name: 'apply' }).click();
+  await expect(panel.getByRole('switch', { name: 'apply' }).first()).toHaveAttribute('aria-checked', 'false');
   await panel.getByRole('button', { name: 'Make a token' }).click();
   const setup = panel.getByLabel('New token');
   await expect(setup).toContainText('claude mcp add copperline-reviewer');

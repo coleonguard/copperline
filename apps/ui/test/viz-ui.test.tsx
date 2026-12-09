@@ -26,7 +26,7 @@ describe('SPICE drawer', () => {
     expect(onDrawer).toHaveBeenCalledWith({ check: 'spice', item: 0 });
     rerender(<Drawer evidence={[spice]} drawer={{ check: 'spice', item: 0 }} onDrawer={onDrawer} onGo={noop} onAsk={noop} onExport={noop} onRefreshStock={noop} />);
     expect(screen.queryByRole('img', { name: /Waveform/ })).toBeNull();
-    expect(screen.getByText(/no waveform\.$/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: /no waveform\.$/ })).toBeTruthy();
     expect(screen.getByText('2.200')).toBeTruthy();
   });
 });

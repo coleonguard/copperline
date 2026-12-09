@@ -1,5 +1,7 @@
+import { useState } from 'react';
 import { netName } from '../describe';
 import type { Board, EvidenceView, Selection } from '../types';
+import { Info } from '../ui/Info';
 
 interface Props {
   board: Board | null;
@@ -13,6 +15,21 @@ const side = (l: string): string => (l === 'F.Cu' ? 'Top' : l === 'B.Cu' ? 'Bott
 
 function Rows({ rows }: { rows: [string, string][] }) {
   return <dl className="props">{rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd className="mono">{v}</dd></div>)}</dl>;
+}
+
+/** A part's nets: the named ones, a few at a time; unconnected pads only as a count. */
+function NetChips({ nets, onSelect }: { nets: string[]; onSelect: (s: Selection) => void }) {
+  const [all, setAll] = useState(false);
+  const named = nets.filter((n) => !/^unconnected-/i.test(n));
+  const open = nets.length - named.length;
+  const shown = all ? named : named.slice(0, 12);
+  return (
+    <div className="chips">
+      {shown.map((n) => <button key={n} className="chip mono" onClick={() => onSelect({ kind: 'net', name: n })}>{netName(n)}</button>)}
+      {named.length > shown.length ? <button className="chip" onClick={() => setAll(true)}>+{named.length - shown.length}</button> : null}
+      {open ? <span className="chip dim" data-tip="Pads with nothing connected">{open} unconnected</span> : null}
+    </div>
+  );
 }
 
 export function Inspector({ board, selection, evidence, onLock, onSelect }: Props) {
@@ -30,7 +47,7 @@ export function Inspector({ board, selection, evidence, onLock, onSelect }: Prop
       kind = 'Part'; title = f.ref; refs = [f.ref];
       nets = [...new Set(f.pads.map((p) => p.net).filter(Boolean))].sort();
       rows = [['Value', f.value], ['Position', `${f.x_mm.toFixed(2)}, ${f.y_mm.toFixed(2)} mm`], ['Rotation', `${f.rot_deg}°`], ['Side', side(f.layer)], ['Pads', String(f.pads.length)], ['Locked', f.locked ? 'yes' : 'no']];
-      actions = <button className="tb" onClick={() => onLock(f.ref, !f.locked)}>{f.locked ? 'Unlock' : 'Lock'}</button>;
+      actions = <button className="tb" data-tip={f.locked ? 'Let the agent change this part directly again' : 'The agent can then only propose changes to this part'} onClick={() => onLock(f.ref, !f.locked)}>{f.locked ? 'Unlock' : 'Lock'}</button>;
     }
   } else if (selection?.kind === 'net') {
     const ts = board.tracks.filter((t) => t.net === selection.name);
@@ -55,23 +72,24 @@ export function Inspector({ board, selection, evidence, onLock, onSelect }: Prop
   return (
     <aside className="inspector" aria-label="Inspector">
       <div className="cap">{kind}</div>
-      <h2 className="mono title">{title}</h2>
+      {kind !== 'Board' ? <h2 className="mono title">{title}</h2> : null}
       <Rows rows={rows} />
       {nets.length ? (
         <>
           <div className="cap">Nets</div>
-          <div className="chips">{nets.map((n) => <button key={n} className="chip mono" onClick={() => onSelect({ kind: 'net', name: n })}>{netName(n)}</button>)}</div>
+          <NetChips nets={nets} onSelect={onSelect} />
         </>
       ) : null}
       {refs.length ? (
         <>
           <div className="cap">Checks</div>
           {items.length ? <ul className="findings">{items.map((i, k) => <li key={k}><span className={i.severity === 'error' ? 'bad' : 'mut'}>{i.check}</span> {i.message}</li>)}</ul>
-            : <div className="dim">No check findings on {kind === 'Part' ? 'this part' : 'these parts'}.</div>}
+            : <div className="dim">No findings</div>}
         </>
       ) : null}
       {actions ? <div className="actions">{actions}</div> : null}
-      <div className="foot mut">{locked.length ? `Locked: ${locked.join(', ')}. The agent can only propose changes to these.` : 'Nothing locked. Lock a part to make the agent propose changes to it instead of applying them.'}</div>
+      {locked.length ? <div className="foot mut row tight"><span className="grow">Locked <span className="mono">{locked.join(', ')}</span></span>
+        <Info text="The agent can only propose changes to locked parts." /></div> : null}
     </aside>
   );
 }

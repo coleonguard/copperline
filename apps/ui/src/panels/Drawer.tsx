@@ -7,6 +7,7 @@ import { PowerBars, StockBar } from '../viz/Bars';
 import { Spark } from '../viz/Spark';
 import { FieldLegend } from '../viz/FieldLegend';
 import { Wave } from '../viz/Wave';
+import { Info } from '../ui/Info';
 
 const ease = [0.2, 0.8, 0.2, 1] as const;
 
@@ -31,6 +32,7 @@ export function Drawer({ evidence, drawer, onDrawer, onGo, onAsk, onExport, onRe
   return (
     <motion.section className="drawer" aria-label={`${v.title} details`} initial={{ height: 88 }} animate={{ height: '46%' }} exit={{ height: 88, opacity: 0 }}
       transition={{ duration: 0.45, ease }}>
+      <div className="drawer-head">
       <div className="drawer-tabs" role="tablist">
         {evidence.map((e) => {
           const s = shownVerdict(e);
@@ -41,13 +43,16 @@ export function Drawer({ evidence, drawer, onDrawer, onGo, onAsk, onExport, onRe
             </button>
           );
         })}
-        <button className="link close" onClick={() => onDrawer(null)} aria-label="Close details">Esc</button>
+      </div>
+        {v.assumptions.length ? <Info text={v.assumptions.join(' · ')} /> : null}
+        <button className="icon-btn" onClick={() => onDrawer(null)} aria-label="Close details" data-tip="Close · Esc">✕</button>
       </div>
       <motion.div key={v.check} className="drawer-body" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, ease }}>
         {v.check === 'stock' ? (
           <div className="row bar">
             <span className="mut">{v.table ? `${v.table.rows.length} lines` : ''}{v.as_of ? ` · stock as of ${v.as_of}` : ''}</span>
             <span className="row tight">
+              <Info text="Rotations are KiCad's: check every part in JLCPCB's placement preview before you order. Copperline never uploads or orders." />
               <button className="tb" disabled={busy === 'stock'} onClick={onRefreshStock}>{busy === 'stock' ? 'Asking JLCPCB…' : 'Refresh stock'}</button>
               <button className="tb solid" disabled={busy === 'export'} onClick={() => onExport(failing > 0)}>
                 {busy === 'export' ? 'Exporting…' : failing ? `Export with ${failing} failing` : 'Export for JLCPCB'}
@@ -61,7 +66,7 @@ export function Drawer({ evidence, drawer, onDrawer, onGo, onAsk, onExport, onRe
             <a className="link" href={downloadUrl ? downloadUrl(exported.download) : exported.download}>Download</a>
           </div>
         ) : null}
-        {v.stale ? <p className="mut small">Re-running: these results are from before the last change.</p> : null}
+        {v.stale ? <p className="mut small row tight">Re-running<Info text="These results are from before the last change." /></p> : null}
         {v.check === 'stock' ? <StockBar v={v} /> : null}
         {v.field ? <FieldLegend f={v.field} /> : null}
         {v.charts?.length && v.table && !v.table.columns.includes('Result') ? <Wave chart={v.charts[0]!} /> : null}
@@ -73,8 +78,6 @@ export function Drawer({ evidence, drawer, onDrawer, onGo, onAsk, onExport, onRe
           <DetailTable table={v.table} selected={drawer.item} onSelect={(i) => onDrawer({ check: v.check, item: drawer.item === i ? undefined : i })} />
         ) : <Findings v={v} onGo={onGo} onAsk={onAsk} drawer={drawer} />}
         {v.table && v.items.some((i) => i.severity !== 'info') ? <Findings v={v} onGo={onGo} onAsk={onAsk} drawer={drawer} onlyProblems /> : null}
-        {v.assumptions.length ? <ul className="assumptions dim">{v.assumptions.map((a) => <li key={a}>{a}</li>)}</ul> : null}
-        {v.check === 'stock' ? <p className="dim small">Rotations are KiCad's: check every part in JLCPCB's placement preview before you order. Copperline never uploads or orders.</p> : null}
       </motion.div>
     </motion.section>
   );
@@ -83,7 +86,7 @@ export function Drawer({ evidence, drawer, onDrawer, onGo, onAsk, onExport, onRe
 function Findings({ v, onGo, onAsk, drawer, onlyProblems }: { v: EvidenceView; onGo: Props['onGo']; onAsk: Props['onAsk']; drawer: Props['drawer']; onlyProblems?: boolean }) {
   const [hover, setHover] = useState<number | null>(null);
   const items = v.items.map((it, i) => ({ it, i })).filter(({ it }) => !onlyProblems || it.severity !== 'info');
-  if (!items.length) return <p className="mut">Nothing to report.</p>;
+  if (!items.length) return <p className="mut">Nothing to report</p>;
   return (
     <ul className="findings-list">
       {items.map(({ it, i }) => (
@@ -114,12 +117,12 @@ function Cases({ v, selected, onSelect }: { v: EvidenceView; selected?: number; 
           {chart ? <Wave chart={chart} /> : (
             <div className="case-values">
               {String(r[3]).split(', ').map((kv) => { const i = kv.lastIndexOf(' '); return <span key={kv}><span className="mut">{kv.slice(0, i)}</span> <span className="num mono">{kv.slice(i + 1)}</span></span>; })}
-              <span className="dim small">Worked out by arithmetic, so there is no waveform.</span>
+              <Info text="Worked out by arithmetic, so there is no waveform." />
             </div>
           )}
         </div>
       ) : null}
-      <DetailTable table={t} selected={row} onSelect={onSelect} extra={(i) => { const c = charts.get(i); return c ? <Spark chart={c} /> : <span className="dim small">no waveform</span>; }} />
+      <DetailTable table={t} selected={row} onSelect={onSelect} extra={(i) => { const c = charts.get(i); return c ? <Spark chart={c} /> : <span className="dim small" data-tip="No waveform: worked out by arithmetic">—</span>; }} />
     </div>
   );
 }

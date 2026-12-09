@@ -1,0 +1,96 @@
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { Info, Tips } from '../src/ui/Info';
+import { Toggle } from '../src/ui/Toggle';
+import { History } from '../src/panels/History';
+import { Inspector } from '../src/panels/Inspector';
+import { ResultsStrip } from '../src/panels/ResultsStrip';
+import { Drawer } from '../src/panels/Drawer';
+import { change, ev } from './fixtures';
+
+afterEach(cleanup);
+const noop = () => undefined;
+const board = { layers: [], outline: [], footprints: [], tracks: [], vias: [], zones: [], nets: [] };
+
+describe('hover info', () => {
+  it('keeps the explanation out of the page until hovered or focused, then shows it themed', () => {
+    render(<Tips><Info text="What this means, at length." /></Tips>);
+    const i = screen.getByRole('button', { name: 'What this means, at length.' });
+    expect(screen.queryByRole('tooltip')).toBeNull();
+        act(() => { fireEvent.focus(i); });
+    expect(screen.getByRole('tooltip').textContent).toBe('What this means, at length.');
+    act(() => { fireEvent.blur(i); fireEvent.pointerOut(i); });
+    expect(screen.queryByRole('tooltip')).toBeNull();
+  });
+});
+
+describe('toggles replace native checkboxes', () => {
+  it('is a themed switch with its state and help', () => {
+    const onChange = vi.fn();
+    render(<Toggle label="apply" on={false} help="Apply changes" onChange={onChange} />);
+    const t = screen.getByRole('switch', { name: 'apply' });
+    expect(t.getAttribute('aria-checked')).toBe('false');
+    expect(t.getAttribute('data-tip')).toBe('Apply changes');
+    fireEvent.click(t);
+    expect(onChange).toHaveBeenCalledWith(true);
+  });
+});
+
+describe('no long helper text on screen', () => {
+  it('Activity says only "Nothing yet", with the rest on hover', () => {
+    render(<History history={[]} outside={null} now_ms={0} onAccept={noop} onReject={noop} onDiff={noop} onAdopt={noop} threads={[]} listening={false} onMessage={noop} />);
+    expect(screen.getByText('Nothing yet')).toBeTruthy();
+    expect(screen.queryByText(/Changes and conversations/)).toBeNull();
+    expect(screen.getByText('No agent listening')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Ask yours to work with you/ })).toBeTruthy();
+  });
+
+  it('an outside edit is one line and a button, with the why on hover', () => {
+    render(<History history={[]} outside={change({ id: 'o', author: { kind: 'outside' }, summary: 'Edited outside the studio' })} now_ms={0} onAccept={noop} onReject={noop} onDiff={noop} onAdopt={noop} />);
+    expect(screen.queryByText(/proposals made before it go out of date/)).toBeNull();
+    expect(screen.getByRole('button', { name: /proposals made before it go out of date/ })).toBeTruthy();
+  });
+
+  it('the inspector explains locking on hover, not in a paragraph', () => {
+    render(<Inspector board={board} selection={null} evidence={[]} onLock={noop} onSelect={noop} />);
+    expect(screen.queryByText(/Lock a part to make the agent/)).toBeNull();
+    expect(screen.getAllByText('Board')).toHaveLength(1);
+  });
+
+  it('the results strip shows short units and keeps the description for hover', () => {
+    const v = ev({ check: 'power', title: 'Power', headline: { value: '31.9', unit: 'µA asleep' } });
+    render(<ResultsStrip evidence={[v]} />);
+    const cell = screen.getByRole('button', { name: /Power/ });
+    expect(cell.textContent).not.toMatch(/asleep/);
+    expect(cell.getAttribute('data-tip')).toMatch(/asleep/);
+  });
+
+  it('the drawer keeps assumptions and the export caveat behind info buttons, and its close button is always there', () => {
+    const stock = ev({ check: 'stock', title: 'Stock', assumptions: ['Prices from JLCPCB'], table: { columns: ['LCSC', 'Status'], rows: [['C1', 'ok']] } });
+    render(<Drawer evidence={[stock]} drawer={{ check: 'stock' }} onDrawer={noop} onGo={noop} onAsk={noop} onExport={noop} onRefreshStock={noop} />);
+    expect(screen.queryByText('Prices from JLCPCB')).toBeNull();
+    expect(screen.queryByText(/Rotations are KiCad/)).toBeNull();
+    expect(screen.getByRole('button', { name: /Rotations are KiCad/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Prices from JLCPCB/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Close details' }).closest('[role=tablist]')).toBeNull();
+  });
+});
+
+describe('short units', () => {
+  it('keeps a symbol, a fraction, or the last word', async () => {
+    const { shortUnit } = await import('../src/ui/units');
+    expect(['µA asleep', 'mV worst rail drop', '°C hottest part', 'mm door gap closes', '/ 8 cases pass', 'issues', 'parts short'].map(shortUnit))
+      .toEqual(['µA', 'mV', '°C', 'mm', '/ 8', 'issues', 'short']);
+  });
+});
+
+describe('a part with many open pads', () => {
+  it('lists named nets and counts the unconnected ones', () => {
+    const pads = ['GND', 'V3V3', ...Array.from({ length: 9 }, (_, i) => `unconnected-(U1-NC-Pad${i})`)].map((net, i) => ({ number: String(i), net, x_mm: 0, y_mm: 0, w_mm: 1, h_mm: 1, rot_deg: 0, layers: ['F.Cu'] }));
+    const b = { ...board, footprints: [{ ref: 'U1', value: 'X', x_mm: 0, y_mm: 0, rot_deg: 0, layer: 'F.Cu', locked: false, pads }] } as never;
+    render(<Inspector board={b} selection={{ kind: 'part', ref: 'U1' }} evidence={[]} onLock={noop} onSelect={noop} />);
+    expect(screen.queryByText(/unconnected-\(U1/)).toBeNull();
+    expect(screen.getByText('9 unconnected')).toBeTruthy();
+    expect(screen.getByText('GND')).toBeTruthy();
+  });
+});

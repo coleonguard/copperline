@@ -66,7 +66,7 @@ describe('Activity column', () => {
     const onMessage = vi.fn();
     render(<History history={[]} outside={null} now_ms={0} onAccept={noop} onReject={noop} onDiff={noop} onAdopt={noop}
       threads={[]} listening={false} onMessage={onMessage} onOpenThread={noop} onAct={noop} />);
-    expect(screen.getByText(/No agent is listening/)).toBeTruthy();
+    expect(screen.getByText('No agent listening')).toBeTruthy();
     const box = screen.getByPlaceholderText('Message the agent');
     fireEvent.change(box, { target: { value: 'Route the USB pair' } });
     fireEvent.keyDown(box, { key: 'Enter' });

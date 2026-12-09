@@ -4,6 +4,7 @@ import { anchorLabel } from '../threads/anchor';
 import { plainText } from '../threads/RichText';
 import { Composer, Messages } from '../threads/ThreadCard';
 import type { Board, Change, Thread } from '../types';
+import { Info } from '../ui/Info';
 
 interface Props {
   history: Change[];
@@ -33,8 +34,8 @@ export function History({ history, outside, board = null, now_ms, onAccept, onRe
       <AnimatePresence initial={false}>
         {outside ? (
           <motion.div key="outside" className="card outside" initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.5, ease }}>
-            <div className="row"><span>Edited outside the studio</span><span className="dim mono">You</span></div>
-            <div className="mut">The KiCad files changed outside Copperline. Adopt the edit to keep working; proposals made before it go out of date.</div>
+            <div className="row tight"><span className="grow">Edited outside the studio</span>
+              <Info text="The KiCad files changed outside Copperline. Adopt the edit to keep working; proposals made before it go out of date." /></div>
             <div className="actions"><button className="tb solid" onClick={onAdopt}>Adopt</button></div>
           </motion.div>
         ) : null}
@@ -45,8 +46,8 @@ export function History({ history, outside, board = null, now_ms, onAccept, onRe
             <div className="mut">{c.ops.map((op) => describeOp(op, board)).join('. ')}</div>
             {c.state === 'out_of_date' ? (
               <>
-                <div className="dim">Out of date: {c.reason ?? 'the board changed'}. Ask the agent to remake it.</div>
-                <div className="actions"><button className="tb" onClick={() => onReject(c.id)}>Dismiss</button></div>
+                <div className="actions"><span className="dim grow row tight">Out of date <Info text={`${c.reason ?? 'The board changed'}. Ask the agent to remake it.`} /></span>
+                  <button className="tb" onClick={() => onReject(c.id)}>Dismiss</button></div>
               </>
             ) : (
               <div className="actions">
@@ -95,13 +96,14 @@ export function History({ history, outside, board = null, now_ms, onAccept, onRe
             );
           })}
         </AnimatePresence>
-        {items.length === 0 && pending.length === 0 && !outside ? <li className="empty dim"><span /><span>Nothing yet. Changes and conversations with the agent appear here.</span></li> : null}
+        {items.length === 0 && pending.length === 0 && !outside ? <li className="empty dim"><span /><span className="row tight">Nothing yet<Info text="Changes and conversations with the agent appear here." /></span></li> : null}
       </ol>
       {onMessage ? (
         <div className="compose">
           <Composer placeholder="Message the agent" onSend={onMessage} />
-          <span className="dim small">{listening ? `${agentName ?? 'The agent'} is listening · C to comment on the board`
-            : 'No agent is listening. Ask yours to work with you in Copperline.'}</span>
+          <span className="dim small row tight hint">{listening ? <span>{agentName ?? 'Agent'} listening</span> : <span>No agent listening</span>}
+            <Info text={listening ? 'Messages here go to the agent. Press C to comment on a spot on the board.'
+              : 'Ask yours to work with you in Copperline, or connect one from the top bar.'} /></span>
         </div>
       ) : null}
     </aside>

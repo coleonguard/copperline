@@ -2,11 +2,13 @@ import { DEFAULT_GRANTS, PERMISSION_HELP, PERMISSIONS, type Permission } from '@
 import { useCallback, useEffect, useState } from 'react';
 import { act } from '../api';
 import type { Presence } from '../types';
+import { Info } from '../ui/Info';
+import { Toggle } from '../ui/Toggle';
 
 interface Session { id: string; name: string; grants: Permission[]; created_ms: number; last_seen_ms?: number }
 interface Created { session: Session; token: string; setup: Record<string, string> }
 
-const SETUP: [string, string][] = [['claude_code', 'Claude Code'], ['cursor', 'Cursor (mcp.json)'], ['codex', 'Codex (config.toml)'], ['env', 'Any MCP client']];
+const SETUP: [string, string][] = [['claude_code', 'Claude Code'], ['cursor', 'Cursor'], ['codex', 'Codex'], ['env', 'Other']];
 
 /** Connect an agent: make a session with its own token and permissions, see who is connected, revoke. */
 export function Connect({ agents, onClose }: { agents: Presence[]; onClose: () => void }) {
@@ -25,8 +27,8 @@ export function Connect({ agents, onClose }: { agents: Presence[]; onClose: () =
   return (
     <div className="connect" role="dialog" aria-label="Connect an agent" onKeyDown={(e) => e.key === 'Escape' && onClose()}>
       <div className="row head">
-        <h3>Connect an agent</h3>
-        <button className="link" aria-label="Close" onClick={onClose}>✕</button>
+        <h3 className="row tight">Connect an agent<Info text="Each agent gets its own token and permissions. Hover a permission to see what it allows." /></h3>
+        <button className="icon-btn" aria-label="Close" onClick={onClose}>✕</button>
       </div>
       {error ? <p className="mut">{error}</p> : null}
       <form className="sess" onSubmit={(e) => {
@@ -34,21 +36,14 @@ export function Connect({ agents, onClose }: { agents: Presence[]; onClose: () =
         if (!name.trim()) return;
         act<Created>('create_session', { name: name.trim(), grants }).then((r) => { setMade(r); setName(''); setError(null); load(); }, (er: Error) => setError(er.message));
       }}>
-        <input type="text" aria-label="Agent name" placeholder="Name, e.g. cursor" value={name} onChange={(e) => setName(e.target.value)} />
+        <div className="row tight">
+          <input type="text" className="field grow" aria-label="Agent name" placeholder="Agent name" value={name} onChange={(e) => setName(e.target.value)} />
+          <button className="tb solid" type="submit" disabled={!name.trim()}>Make a token</button>
+        </div>
         <Grants grants={grants} onToggle={(p) => setGrants(toggle(grants, p))} />
-        <button className="tb" type="submit" disabled={!name.trim()}>Make a token</button>
       </form>
       {made ? (
-        <div className="sess" aria-label="New token">
-          <span className="mut">The token for {made.session.name} is shown once. Paste one of these into the agent:</span>
-          {SETUP.map(([k, label]) => (made.setup[k] ? (
-            <div key={k}>
-              <span className="dim">{label}</span>
-              <pre>{made.setup[k]}</pre>
-            </div>
-          ) : null))}
-          <button className="link" onClick={() => setMade(null)}>Done</button>
-        </div>
+        <Setup made={made} onDone={() => setMade(null)} />
       ) : null}
       {sessions.map((s) => {
         const here = agents.find((a) => a.session === s.id);
@@ -56,8 +51,9 @@ export function Connect({ agents, onClose }: { agents: Presence[]; onClose: () =
           <div key={s.id} className="sess" aria-label={`Session ${s.name}`}>
             <div className="row">
               <span>{s.name}</span>
-              <span className="mut">{here ? `connected${here.name !== s.name ? ` as ${here.name}` : ''}` : s.last_seen_ms ? 'not connected' : 'never used'}</span>
-              <button className="link" onClick={() => window.confirm(`Revoke ${s.name}? Its token stops working at once.`) && run(act('revoke_session', { id: s.id }))}>Revoke</button>
+              <span className="row tight"><span className={`pip ${here ? 'ok' : 'dim'}`} />
+                <span className="mut small">{here ? `connected${here.name !== s.name ? ` as ${here.name}` : ''}` : s.last_seen_ms ? 'offline' : 'never used'}</span></span>
+              <button className="link small" onClick={() => window.confirm(`Revoke ${s.name}? Its token stops working at once.`) && run(act('revoke_session', { id: s.id }))}>Revoke</button>
             </div>
             <Grants grants={s.grants} onToggle={(p) => run(act('set_grants', { id: s.id, grants: toggle(s.grants, p) }))} />
           </div>
@@ -71,10 +67,31 @@ function Grants({ grants, onToggle }: { grants: Permission[]; onToggle: (p: Perm
   return (
     <div className="grants">
       {PERMISSIONS.map((p) => (
-        <label key={p} title={PERMISSION_HELP[p]}>
-          <input type="checkbox" checked={grants.includes(p)} disabled={p === 'read'} onChange={() => onToggle(p)} />{p.replace(/_/g, ' ')}
-        </label>
+        <Toggle key={p} label={p.replace(/_/g, ' ')} on={grants.includes(p)} disabled={p === 'read'} help={PERMISSION_HELP[p]} onChange={() => onToggle(p)} />
       ))}
+    </div>
+  );
+}
+
+/** The new token's setup, one client at a time, with copy. */
+function Setup({ made, onDone }: { made: Created; onDone: () => void }) {
+  const kinds = SETUP.filter(([k]) => made.setup[k]);
+  const [pick, setPick] = useState(kinds[0]?.[0] ?? 'env');
+  const [copied, setCopied] = useState(false);
+  const text = made.setup[pick] ?? '';
+  return (
+    <div className="sess" aria-label="New token">
+      <div className="row tight"><span className="grow">Token for {made.session.name}</span>
+        <Info text="Shown once. Paste it into the agent; you can revoke it here any time." /></div>
+      <div className="seg" role="tablist" aria-label="Agent">
+        {kinds.map(([k, label]) => <button key={k} role="tab" aria-selected={pick === k} className={pick === k ? 'on' : ''} onClick={() => { setPick(k); setCopied(false); }}>{label}</button>)}
+      </div>
+      <pre>{text}</pre>
+      <div className="row tight">
+        <button className="tb" onClick={() => { void navigator.clipboard?.writeText(text).then(() => setCopied(true), () => undefined); }}>{copied ? 'Copied' : 'Copy'}</button>
+        <span className="grow" />
+        <button className="link" onClick={onDone}>Done</button>
+      </div>
     </div>
   );
 }

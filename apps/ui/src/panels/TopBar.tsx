@@ -36,14 +36,14 @@ export function TopBar({ project, mode, focus, history, connected, now_ms, onTak
       </span>
       {agents.length ? (
         <span className="agents" aria-label="Agents connected">
-          {agents.slice(0, 3).map((a) => <span key={a.name} className="agent-chip" title={a.focus ? `Last: ${a.focus}` : undefined}>{a.name}</span>)}
+          {agents.slice(0, 3).map((a) => <span key={a.name} className="agent-chip" data-tip={a.focus ? `Last: ${a.focus}` : 'Connected'}>{a.name}</span>)}
           {agents.length > 3 ? <span className="dim">+{agents.length - 3}</span> : null}
-          {onFollow ? <button className={`link${follow ? ' on' : ''}`} aria-pressed={follow} title="Let the agent open results, change layers and select things on your screen"
+          {onFollow ? <button className={`link${follow ? ' on' : ''}`} aria-pressed={follow} data-tip="Let the agent open results, change layers and select things on your screen"
             onClick={() => onFollow(!follow)}>{follow ? 'Following' : 'Follow'}</button> : null}
         </span>
       ) : null}
       {onConnect ? <button className="tb" onClick={onConnect}>Connect agent</button> : null}
-      {mode === 'watch' ? <button className="tb" onClick={onTakeOver}>Take over</button> : <button className="tb solid" onClick={onHandBack}>Hand back</button>}
+      {mode === 'watch' ? <button className="tb" onClick={onTakeOver} data-tip="Edit yourself; the agent's changes become proposals">Take over</button> : <button className="tb solid" onClick={onHandBack} data-tip="Let the agent apply changes again">Hand back</button>}
     </header>
   );
 }

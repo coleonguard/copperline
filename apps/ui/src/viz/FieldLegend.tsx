@@ -18,7 +18,7 @@ export function FieldLegend({ f }: { f: Field }) {
   return (
     <div className="field-legend">
       <div className="ramp" style={{ background: `linear-gradient(90deg, ${stops.join(', ')})` }}>
-        {f.levels.map((l) => <span key={l.value} className="lvl" style={{ left: pos(l.value) }} title={l.label} />)}
+        {f.levels.map((l) => <span key={l.value} className="lvl" style={{ left: pos(l.value) }} data-tip={l.label} />)}
       </div>
       <div className="lvl-labels mono small">
         {f.levels.map((l, i) => {

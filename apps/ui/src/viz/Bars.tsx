@@ -9,7 +9,7 @@ export function Gauge({ m, label }: { m: Metric; label?: string }) {
   return (
     <div className="gauge" role="meter" aria-valuenow={m.value} aria-valuemax={max} aria-label={label ?? 'value against its limit'}>
       <div className={`fill ${over ? 'bad' : ''}`} style={{ width: `${(m.value / max) * 100}%` }} />
-      {m.limit !== undefined ? <div className="limit" style={{ left: `${(limit / max) * 100}%` }} title={`limit ${m.limit} ${m.unit}`} /> : null}
+      {m.limit !== undefined ? <div className="limit" style={{ left: `${(limit / max) * 100}%` }} data-tip={`limit ${m.limit} ${m.unit}`} /> : null}
     </div>
   );
 }
@@ -35,7 +35,7 @@ export function PowerBars({ v, selected, onSelect }: { v: EvidenceView; selected
       <ul className="bars" aria-label="Sleep current by load">
         {rows.map((r) => (
           <li key={r.i}>
-            <button className={`bar-row${selected === r.i ? ' on' : ''}${r.ua === 0 ? ' zero' : ''}`} onClick={() => onSelect(r.i)} title={r.src} aria-pressed={selected === r.i}>
+            <button className={`bar-row${selected === r.i ? ' on' : ''}${r.ua === 0 ? ' zero' : ''}`} onClick={() => onSelect(r.i)} data-tip={r.src} aria-pressed={selected === r.i}>
               <span className="bar-name">{r.name}</span>
               <span className="bar-track"><span className={`bar-fill ${r.rail === 'bat' ? 'bat' : ''}`} style={{ width: `${(r.ua / max) * 100}%` }} /></span>
               <span className="mono bar-val">{fmtSi(r.ua * 1e-6, 'A')}</span>
