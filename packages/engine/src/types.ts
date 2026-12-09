@@ -25,5 +25,7 @@ export type EngineEvent =
   | { type: 'change'; change: Change }
   | { type: 'board'; board: Board }
   | { type: 'mode'; mode: Mode }
-  | { type: 'focus'; note: string; x_mm?: number; y_mm?: number; ref?: string; check?: string; item?: number }
+  /** What an agent points at (by: its name). address: anything; check/finding open a result; layer/select change the view. */
+  | { type: 'focus'; note: string; by?: string; address?: string; x_mm?: number; y_mm?: number; ref?: string; check?: string; item?: number;
+      finding?: string; layer?: 'all' | 'top' | 'bottom'; select?: string[] }
   | { type: 'thread'; thread: import('./threads.js').Thread };

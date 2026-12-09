@@ -25,9 +25,9 @@ describe('server', () => {
   });
 
   it('refuses requests without the token', async () => {
-    expect((await fetch(s.url + '/api/state')).status).toBe(401);
-    expect((await api('/api/state', undefined, 'wrong')).status).toBe(401);
-    expect((await api('/api/state')).status).toBe(200);
+    expect((await fetch(s.url + '/api/read/state')).status).toBe(401);
+    expect((await api('/api/read/state', undefined, 'wrong')).status).toBe(401);
+    expect((await api('/api/read/state')).status).toBe(200);
   });
 
   it('streams change, board and evidence events after a person moves a part', async () => {
@@ -39,14 +39,14 @@ describe('server', () => {
       types.push(e.type);
       if (e.type === 'evidence' && e.evidence!.check === 'drc' && !e.evidence!.stale) resolve();
     }));
-    const state = (await (await api('/api/state')).json()) as { board: { footprints: { ref: string; x_mm: number; y_mm: number; rot_deg: number }[] } };
+    const state = (await (await api('/api/read/state')).json()) as { board: { footprints: { ref: string; x_mm: number; y_mm: number; rot_deg: number }[] } };
     const u6 = state.board.footprints.find((f) => f.ref === 'U6')!;
-    const res = await api('/api/ops', { author: { kind: 'person' }, summary: 'Move U6', ops: [{ kind: 'move_part', ref: 'U6', x_mm: u6.x_mm + 1, y_mm: u6.y_mm, rot_deg: u6.rot_deg }] });
+    const res = await api('/api/do/move_part', { summary: 'Move U6', ref: 'U6', x_mm: u6.x_mm + 1, y_mm: u6.y_mm, rot_deg: u6.rot_deg });
     expect(res.status).toBe(200);
     expect(((await res.json()) as { state: string }).state).toBe('applied');
     await gotEvidence;
     expect(types.slice(0, 2)).toEqual(['change', 'board']);
-    const after = (await (await api('/api/state')).json()) as { evidence: { check: string; stale: boolean; verdict: string }[] };
+    const after = (await (await api('/api/read/state')).json()) as { evidence: { check: string; stale: boolean; verdict: string }[] };
     const drc = after.evidence.find((e) => e.check === 'drc')!;
     expect(drc.stale).toBe(false);
     ws.close();
@@ -62,9 +62,9 @@ describe('server', () => {
       drc.push(e.evidence!.stale);
       if (!e.evidence!.stale) resolve();
     }));
-    const state = (await (await api('/api/state')).json()) as { board: { footprints: { ref: string; x_mm: number; y_mm: number; rot_deg: number }[] } };
+    const state = (await (await api('/api/read/state')).json()) as { board: { footprints: { ref: string; x_mm: number; y_mm: number; rot_deg: number }[] } };
     const u6 = state.board.footprints.find((f) => f.ref === 'U6')!;
-    await api('/api/ops', { author: { kind: 'person' }, summary: 'Move U6', ops: [{ kind: 'move_part', ref: 'U6', x_mm: u6.x_mm + 1, y_mm: u6.y_mm, rot_deg: u6.rot_deg }] });
+    await api('/api/do/move_part', { summary: 'Move U6', ref: 'U6', x_mm: u6.x_mm + 1, y_mm: u6.y_mm, rot_deg: u6.rot_deg });
     await fresh;
     expect(drc[0]).toBe(true);
     expect(drc.at(-1)).toBe(false);
@@ -74,7 +74,7 @@ describe('server', () => {
   it('marks evidence stale when a check input changes outside the studio', async () => {
     const ws = new WebSocket(s.url.replace('http', 'ws') + `/api/events?token=${s.token}`);
     await new Promise((r) => ws.on('open', r));
-    await api('/api/checks/run', { only: ['drc'] });
+    await api('/api/do/run_checks', { only: ['drc'] });
     const staleDrc = new Promise<void>((resolve) => ws.on('message', (m) => {
       const e = JSON.parse(String(m)) as { type: string; evidence?: { check: string; stale: boolean } };
       if (e.type === 'evidence' && e.evidence!.check === 'drc' && e.evidence!.stale) resolve();
@@ -86,29 +86,32 @@ describe('server', () => {
   }, 20_000);
 
   it('runs a comment thread: person comments, agent offers actions, person presses one', async () => {
-    const t = (await (await api('/api/threads', { author: { kind: 'person' }, anchor: { ref: 'U6' }, text: 'Room to the edge?' })).json()) as { id: string };
-    const seq = ((await (await api('/api/activity?after=0&wait_ms=0')).json()) as { seq: number }).seq;
+    const agent = (path: string, body: unknown) => fetch(s.url + path, { method: 'POST', headers: { authorization: `Bearer ${s.agentToken}`, 'content-type': 'application/json', 'x-copperline-agent': 'Claude Code' }, body: JSON.stringify(body) });
+    const t = (await (await api('/api/do/person_comment', { anchor: 'part:U6', text: 'Room to the edge?' })).json()) as { id: string };
+    const seq = ((await (await agent('/api/read/wait_for_activity', { timeout_s: 0.01 })).json()) as { next_after: number }).next_after;
     expect(seq).toBe(1);
-    const waiting = api(`/api/activity?after=${seq}&wait_ms=5000`).then((r) => r.json()) as Promise<{ activity: { kind: string; text?: string }[] }>;
-    const state = (await (await api('/api/state')).json()) as { listening: boolean; threads: unknown[]; board: { footprints: { ref: string; x_mm: number; y_mm: number; rot_deg: number }[] } };
+    const waiting = agent('/api/read/wait_for_activity', { after: seq, timeout_s: 5 }).then((r) => r.json()) as Promise<{ activity: { kind: string; text?: string }[] }>;
+    await new Promise((r) => setTimeout(r, 50));
+    const state = (await (await api('/api/read/state')).json()) as { listening: boolean; threads: unknown[]; board: { footprints: { ref: string; x_mm: number; y_mm: number; rot_deg: number }[] } };
     expect(state.threads).toHaveLength(1);
     expect(state.listening).toBe(true);
     const u6 = state.board.footprints.find((f) => f.ref === 'U6')!;
-    const r = (await (await api(`/api/threads/${t.id}/messages`, { author: { kind: 'agent', name: 'Claude Code' }, text: 'Yes:',
-      actions: [{ label: 'Move 2 mm left', ops: [{ kind: 'move_part', ref: 'U6', x_mm: u6.x_mm - 2, y_mm: u6.y_mm, rot_deg: u6.rot_deg }] }, { label: 'Keep it' }] })).json()) as { messages: { id: string; actions: { change_id?: string }[] }[] };
+    const r = (await (await agent('/api/do/reply', { thread_id: t.id, text: 'Yes:',
+      actions: [{ label: 'Move 2 mm left', action: 'move_part', args: { ref: 'U6', x_mm: u6.x_mm - 2, y_mm: u6.y_mm, rot_deg: u6.rot_deg } }, { label: 'Keep it' }] })).json()) as { messages: { id: string; author: { name?: string }; actions: { change_id?: string }[] }[] };
     const msg = r.messages.at(-1)!;
+    expect(msg.author.name).toBe('Claude Code');
     expect(msg.actions[0]!.change_id).toBeTruthy();
-    const pressed = await api(`/api/threads/${t.id}/act`, { message: msg.id, index: 0 });
+    const pressed = await api('/api/do/press', { thread_id: t.id, message_id: msg.id, index: 0 });
     expect(pressed.status).toBe(200);
     expect((await waiting).activity.map((a) => a.kind)).toEqual(['accepted']);
-    expect((await api(`/api/threads/${t.id}/messages`, { author: { kind: 'person' }, text: 'x', actions: [{ label: 'y' }] })).status).toBe(409);
+    expect((await api('/api/do/reply', { thread_id: t.id, text: 'x', actions: [{ label: 'y' }] })).status).toBe(409);
   });
 
   it('exports the JLCPCB zip only when checks pass, unless forced, and serves it', async () => {
-    const refused = await api('/api/export', {});
+    const refused = await api('/api/do/export_fab', {});
     expect(refused.status).toBe(409);
-    expect(((await refused.json()) as { failing: string[] }).failing.length).toBeGreaterThan(0);
-    const ok = await api('/api/export', { force: true });
+    expect(((await refused.json()) as { error: string }).error).toMatch(/not passing/);
+    const ok = await api('/api/do/export_fab', { force: true });
     expect(ok.status).toBe(200);
     const r = (await ok.json()) as { zip: string; parts_placed: number; download: string };
     expect(r.zip).toMatch(/^copperline\/out\/TL-SN-002-[0-9a-f]{7}\.zip$/);
@@ -126,7 +129,7 @@ describe('server', () => {
   });
 
   it('reports engine refusals as 409 with the reason', async () => {
-    const res = await api('/api/changes/nope/accept', {});
+    const res = await api('/api/do/accept', { id: 'nope' });
     expect(res.status).toBe(409);
     expect(((await res.json()) as { error: string }).error).toMatch(/no change nope/);
   });

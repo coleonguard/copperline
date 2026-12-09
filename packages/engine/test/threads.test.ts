@@ -22,7 +22,7 @@ describe('threads', () => {
   it('stores a comment on a part and the agent reply with actions', async () => {
     const events: EngineEvent[] = [];
     project.events.on((e) => events.push(e));
-    const t = await project.comment(person, { ref: 'U6' }, 'Too close to the edge?');
+    const t = await project.comment(person, 'part:U6', 'Too close to the edge?');
     const del = { kind: 'delete_track', uuid: track().uuid } as const;
     const reply = await project.say(t.id, agent, 'Yes. Pick one:', [
       { label: 'Move 2 mm left', ops: [moveU6(-2)], summary: 'Move U6 2 mm left' },
@@ -40,7 +40,7 @@ describe('threads', () => {
   });
 
   it('pressing a proposal action accepts it and rejects the other choices', async () => {
-    const t = await project.comment(person, { ref: 'U6' }, 'Move it?');
+    const t = await project.comment(person, 'part:U6', 'Move it?');
     const r = await project.say(t.id, agent, 'Which way?', [
       { label: 'Left', ops: [moveU6(-1)], summary: 'U6 left' },
       { label: 'Right', ops: [moveU6(1)], summary: 'U6 right' },
@@ -57,7 +57,7 @@ describe('threads', () => {
   });
 
   it('pressing a reply action posts its label as the person answer', async () => {
-    const t = await project.comment(agent, { ref: 'U6' }, 'Keep U6 on top?');
+    const t = await project.comment(agent, 'part:U6', 'Keep U6 on top?');
     const r = await project.say(t.id, agent, '', [{ label: 'Keep top' }, { label: 'Bottom' }]);
     const after = await project.act(t.id, r.messages.at(-1)!.id, 0);
     expect(after.messages.at(-1)).toMatchObject({ author: person, text: 'Keep top' });
@@ -85,14 +85,56 @@ describe('threads', () => {
   });
 
   it('persists threads, resolves them and validates input', async () => {
-    const t = await project.comment(person, { x_mm: 150, y_mm: 100 }, 'Mounting hole here?');
+    const t = await project.comment(person, 'point:150,100', 'Mounting hole here?');
     await project.resolve(t.id, true);
     const again = await Project.open(dir, () => now);
-    expect(again.threads()).toEqual([expect.objectContaining({ id: t.id, resolved: true, anchor: { x_mm: 150, y_mm: 100 } })]);
-    await expect(project.comment(person, { ref: 'U999' }, 'x')).rejects.toThrow(/no part U999/);
+    expect(again.threads()).toEqual([expect.objectContaining({ id: t.id, resolved: true, anchor: 'point:150,100' })]);
+    await expect(project.comment(person, 'part:U999', 'x')).rejects.toThrow(/no part U999/);
     await expect(project.comment(person, null, '  ')).rejects.toThrow(/empty/);
     await expect(project.say(t.id, agent, 'x', [{ label: 'a'.repeat(25) }])).rejects.toThrow(/24/);
     await expect(project.say(t.id, agent, 'x', [{ label: 'a' }, { label: 'b' }, { label: 'c' }, { label: 'd' }])).rejects.toThrow(/three/);
     expect(existsSync(join(dir, 'copperline/threads.json'))).toBe(true);
   });
+
+  it('reads older threads.json anchors as addresses, keeping where the pin was', async () => {
+    const { writeFileSync, mkdirSync } = await import('node:fs');
+    mkdirSync(join(dir, 'copperline'), { recursive: true });
+    const old = (id: string, anchor: unknown) => ({ id, anchor, resolved: false, created_ms: 1, messages: [] });
+    writeFileSync(join(dir, 'copperline/threads.json'), JSON.stringify({ threads: [
+      old('a', { ref: 'U6' }), old('b', { x_mm: 150, y_mm: 100 }), old('c', { check: 'drc', item: 2, x_mm: 120.5, y_mm: 99 }), old('d', null)] }));
+    const p = await Project.open(dir, () => now);
+    expect(p.threads().map((t) => [t.anchor, t.at])).toEqual([
+      ['part:U6', undefined], ['point:150,100', { x_mm: 150, y_mm: 100 }], ['check:drc', { x_mm: 120.5, y_mm: 99 }], [null, undefined]]);
+  });
+
+  it('pins a part thread where the part is, and rejects text that is not an address', async () => {
+    const t = await project.comment(person, 'part:U6', 'here');
+    expect(t.at).toEqual({ x_mm: u6().x_mm, y_mm: u6().y_mm });
+    await expect(project.comment(person, 'U6', 'x')).rejects.toThrow(/not an address/);
+  });
+
+  it('keeps what the person had on screen and who they mention', async () => {
+    const context = { view: 'layout', layer: 'top', selection: ['part:U6'], drawer: 'rails' };
+    const t = await project.comment(person, null, 'Is this OK, @Cursor?', { context });
+    expect(t.messages[0]).toEqual(expect.objectContaining({ context, mentions: ['cursor'] }));
+    const [a] = await project.waitForActivity(0, 0).then((xs) => xs.filter((x) => x.kind === 'message'));
+    expect(a).toEqual(expect.objectContaining({ mentions: ['cursor'], data: { context }, addresses: [`thread:${t.id}`] }));
+  });
+
+  it('stores view-action buttons, and pressing one is a plain answer', async () => {
+    const t = await project.comment(person, null, 'show me');
+    const said = await project.say(t.id, agent, 'Here:', [{ label: 'Open rails', action: 'open_check', args: { check: 'rails' } }]);
+    const m = said.messages.at(-1)!;
+    expect(m.actions[0]).toEqual({ label: 'Open rails', action: 'open_check', args: { check: 'rails' } });
+    const after = await project.act(t.id, m.id, 0);
+    expect(after.messages.at(-1)).toEqual(expect.objectContaining({ text: 'Open rails' }));
+    expect(project.history().length).toBe(0);
+  });
+
+  it('puts applied and proposed changes on the feed', async () => {
+    await project.submit(agent, [moveU6(1)], 'Nudge U6');
+    const kinds = (await project.waitForActivity(0, 0)).map((a) => [a.kind, a.text]);
+    expect(kinds).toContainEqual(['change', 'Claude Code proposed: Nudge U6']);
+  });
 });
+

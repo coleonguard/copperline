@@ -3,19 +3,24 @@ import type { IncomingMessage } from 'node:http';
 
 export const newToken = (): string => randomBytes(24).toString('base64url');
 
-const same = (a: string, b: string): boolean => {
+export const same = (a: string, b: string): boolean => {
   const x = Buffer.from(a);
   const y = Buffer.from(b);
   return x.length === y.length && timingSafeEqual(x, y);
 };
 
-/** Token from the Authorization header, or ?token= (used by the WebSocket and the first page load). */
-export function authorised(req: IncomingMessage, token: string): boolean {
+/** The token a request carries: the Authorization header, or ?token= (the WebSocket, downloads, the first page load). */
+export function bearer(req: IncomingMessage): string | undefined {
   const header = req.headers.authorization ?? '';
-  if (header.startsWith('Bearer ') && same(header.slice(7), token)) return true;
-  const q = new URL(req.url ?? '/', 'http://127.0.0.1').searchParams.get('token');
-  return q !== null && same(q, token);
+  if (header.startsWith('Bearer ')) return header.slice(7);
+  return new URL(req.url ?? '/', 'http://127.0.0.1').searchParams.get('token') ?? undefined;
 }
+
+/** Whether a request carries this exact token. */
+export const authorised = (req: IncomingMessage, token: string): boolean => {
+  const t = bearer(req);
+  return t !== undefined && same(t, token);
+};
 
 /** Only answer requests addressed to this machine (blocks DNS-rebinding pages from reaching the studio). */
 export function localHost(req: IncomingMessage): boolean {

@@ -9,7 +9,7 @@ import { applyOps } from './ops.js';
 import { decide } from './policy.js';
 import { Queue } from './queue.js';
 import { watchDesignFiles } from './watcher.js';
-import { type Activity, type ActionInput, type Anchor, checkActions, type Message, readThreads, type Thread, writeThreads } from './threads.js';
+import { type Activity, type ActionInput, type Anchor, checkActions, mentionsIn, type Message, type PinPlace, readThreads, type ScreenContext, type Thread, writeThreads } from './threads.js';
 import type { Author, Change, EngineEvent, Mode, Op } from './types.js';
 
 export const AGENT_TRAILER = (name: string): string => `Co-Authored-By: ${name} (via Copperline) <noreply@copperline.invalid>`;
@@ -52,7 +52,7 @@ export class Project {
   }
   /** Newest first. */
   history(): Change[] { return [...this.changes].reverse(); }
-  focus(note: string, where: { ref?: string; x_mm?: number; y_mm?: number; check?: string; item?: number } = {}): void {
+  focus(note: string, where: Omit<Extract<EngineEvent, { type: 'focus' }>, 'type' | 'note'> = {}): void {
     this.events.emit({ type: 'focus', note, ...where });
   }
 
@@ -114,20 +114,22 @@ export class Project {
   threads(): Thread[] { return this.threadList.map((t) => structuredClone(t)); }
 
   /** Starts a thread. A null anchor is the general conversation. */
-  comment(author: Author, anchor: Anchor, text: string): Promise<Thread> {
+  comment(author: Author, anchor: Anchor, text: string, extra: { at?: PinPlace; context?: ScreenContext } = {}): Promise<Thread> {
     return this.queue.run(async () => {
-      if (anchor && 'ref' in anchor && anchor.ref && !('check' in anchor) && !this.currentBoard.footprints.some((f) => f.ref === anchor.ref)) {
-        throw new Error(`no part ${anchor.ref} on the board`);
-      }
+      if (anchor !== null && !/^[a-z]+:\S+$/.test(anchor)) throw new Error(`"${anchor}" is not an address`);
+      const part = anchor?.startsWith('part:') ? anchor.slice(5) : undefined;
+      const fp = part ? this.currentBoard.footprints.find((f) => f.ref === part) : undefined;
+      if (part && !fp) throw new Error(`no part ${part} on the board`);
       if (!text.trim()) throw new Error('message is empty');
-      const thread: Thread = { id: randomUUID().slice(0, 8), anchor, resolved: false, created_ms: this.clock(), messages: [] };
+      const at = extra.at ?? (fp ? { x_mm: fp.x_mm, y_mm: fp.y_mm } : pointOf(anchor));
+      const thread: Thread = { id: randomUUID().slice(0, 8), anchor, ...(at ? { at } : {}), resolved: false, created_ms: this.clock(), messages: [] };
       this.threadList.push(thread);
-      return this.postNow(thread, author, text, []);
+      return this.postNow(thread, author, text, [], extra.context);
     });
   }
 
   /** Adds a message. Agent actions with ops become proposals tied to the thread. */
-  say(threadId: string, author: Author, text: string, actions: ActionInput[] = []): Promise<Thread> {
+  say(threadId: string, author: Author, text: string, actions: ActionInput[] = [], context?: ScreenContext): Promise<Thread> {
     return this.queue.run(async () => {
       const thread = this.thread(threadId);
       checkActions(actions);
@@ -135,12 +137,12 @@ export class Project {
       if (actions.length && author.kind !== 'agent') throw new Error('only the agent offers actions');
       const made = [];
       for (const a of actions) {
-        if (!a.ops) { made.push({ label: a.label.trim() }); continue; }
+        if (!a.ops) { made.push({ label: a.label.trim(), ...(a.action ? { action: a.action, args: a.args ?? {} } : {}) }); continue; }
         const change = await this.submitNow(author, a.ops, a.summary ?? a.label, { propose: true, thread: threadId });
         if (change.state === 'rejected') throw new Error(`action "${a.label}" cannot apply: ${change.reason ?? 'rejected'}`);
         made.push({ label: a.label.trim(), change_id: change.id });
       }
-      return this.postNow(thread, author, text, made);
+      return this.postNow(thread, author, text, made, context);
     });
   }
 
@@ -189,7 +191,8 @@ export class Project {
     return pending();
   }
 
-  private note(a: Omit<Activity, 'seq' | 'at_ms'>): void {
+  /** Add to the activity feed (the server adds result changes, jobs and what the person looks at). */
+  note(a: Omit<Activity, 'seq' | 'at_ms'>): void {
     this.activity.push({ seq: this.activitySeq() + 1, at_ms: this.clock(), ...a });
     if (this.activity.length > 500) this.activity.splice(0, this.activity.length - 500);
     for (const w of [...this.waiters]) w();
@@ -201,11 +204,14 @@ export class Project {
     return t;
   }
 
-  private postNow(thread: Thread, author: Author, text: string, actions: Message['actions']): Thread {
-    thread.messages.push({ id: randomUUID().slice(0, 8), author, text: text.trim(), at_ms: this.clock(), actions });
+  private postNow(thread: Thread, author: Author, text: string, actions: Message['actions'], context?: ScreenContext): Thread {
+    const mentions = mentionsIn(text);
+    thread.messages.push({ id: randomUUID().slice(0, 8), author, text: text.trim(), at_ms: this.clock(), actions,
+      ...(context && author.kind === 'person' ? { context } : {}), ...(mentions.length ? { mentions } : {}) });
     if (author.kind === 'person') {
       thread.resolved = false;
-      this.note({ kind: 'message', thread: thread.id, text: text.trim() });
+      this.note({ kind: 'message', thread: thread.id, text: text.trim(), addresses: [`thread:${thread.id}`, ...(thread.anchor ? [thread.anchor] : [])],
+        ...(mentions.length ? { mentions } : {}), ...(context ? { data: { context } } : {}) });
     }
     return this.saveThread(thread);
   }
@@ -241,6 +247,7 @@ export class Project {
       this.outside = { id: 'outside-' + randomUUID().slice(0, 6), author: { kind: 'outside' }, ops: [], summary: 'Edited outside the studio',
         state: 'proposed', base_commit: await headCommit(this.dir), created_ms: this.clock() };
       this.events.emit({ type: 'change', change: this.outside });
+      this.note({ kind: 'outside_change', change: this.outside.id, text: `Design files changed outside the studio: ${dirty.join(', ')}`, addresses: [`change:${this.outside.id}`] });
     }
     return this.outside;
   }
@@ -279,9 +286,18 @@ export class Project {
   }
 
   /** Store a change (new or updated) in history and announce it. */
+  /** A change applied or proposed, on the feed. */
+  private noteChange(change: Change): void {
+    const who = change.author.kind === 'agent' ? change.author.name : change.author.kind === 'person' ? 'You' : 'Outside';
+    this.note({ kind: 'change', change: change.id, text: `${who} ${change.state === 'applied' ? 'applied' : 'proposed'}: ${change.summary}`,
+      addresses: [`change:${change.id}`, ...change.ops.flatMap((o) => ('ref' in o ? [`part:${o.ref}`] : 'net' in o ? [`net:${o.net}`] : []))] });
+  }
+
   protected record(change: Change): Change {
     const i = this.changes.findIndex((c) => c.id === change.id);
+    const before = i >= 0 ? this.changes[i]!.state : undefined;
     if (i >= 0) this.changes[i] = change; else this.changes.push(change);
+    if (change.state !== before && (change.state === 'applied' || change.state === 'proposed')) this.noteChange(change);
     writeHistory(this.dir, this.changes);
     this.events.emit({ type: 'change', change });
     return change;
@@ -341,6 +357,7 @@ export class Project {
     this.currentBoard = readBoard(text);
     this.events.emit({ type: 'change', change: applied });
     this.events.emit({ type: 'board', board: this.currentBoard });
+    this.noteChange(applied);
     return applied;
   }
 }
@@ -356,3 +373,9 @@ async function restoreIndex(dir: string, files: string[]): Promise<void> {
 }
 
 const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
+/** The board point an address names, when it names one directly. */
+function pointOf(anchor: Anchor): PinPlace | undefined {
+  const m = anchor ? /^point:(-?[\d.]+),(-?[\d.]+)(?:@(\S+))?$/.exec(anchor) : null;
+  return m ? { x_mm: Number(m[1]), y_mm: Number(m[2]), ...(m[3] ? { layer: m[3] } : {}) } : undefined;
+}
