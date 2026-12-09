@@ -1,0 +1,461 @@
+"""Route open connections with a grid maze router (A*) on F.Cu and B.Cu, streaming each route as it lands.
+
+Ported from Talos `maze_route.py` (the repair pass after Freerouting) and widened to route whole nets:
+- The board is a grid (default 0.1 mm). A cell belongs to the one net whose copper is within clearance plus
+  half a track of it; a cell two nets reach, the board edge and track keep-outs are walls.
+- Each open connection (a spanning tree over a net's islands, nearest pads first) is searched with A* in a
+  window around it that grows when it fails: 8 directions, a cost for turning, a via to change layer where a
+  via fits. Shortest connections go first; each new route is a wall for the nets after it.
+- Nets with a copper pour are left to the pour. Locked parts' copper is never ripped up.
+- Repair (--repair): rip up each track in a clearance violation and route what that leaves open.
+
+Scope: {"nets": [...]} routes those nets, {"refs": [...]} the nets of those parts, nothing routes every net.
+{"rip_up": true} deletes the nets' tracks and vias first, so they are routed from scratch.
+
+General-purpose and greedy: a connectivity-correct first pass, not a reviewed layout (no impedance or
+length matching, no differential pairs). The studio runs DRC on the result before it is proposed.
+"""
+from __future__ import annotations
+
+import heapq
+import math
+import os
+import sys
+import time
+from array import array
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from common import (as_list, net_rule, box_dist, emit, inside_outline, open_pairs, outline_box, pad_box, pad_layers,
+                    plane_nets, r4, read_input, seg_point_dist, seg_seg_dist, track_op)
+
+LAYERS = ("F.Cu", "B.Cu")
+DIRS = ((1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1), (1, -1))
+TURN_COST = 0.6
+VIA_COST = 30.0  # in grid steps: prefer staying on a layer
+WINDOWS_MM = (3.0, 10.0)
+MAX_EXPANSIONS = 150_000
+
+
+class Grid:
+    def __init__(self, board: dict, s: dict, nets: list[str], skip_tracks: set[str], skip_vias: set[str]):
+        self.s = s
+        self.g = g = s["grid_mm"]
+        x0, y0, x1, y1 = outline_box(board)
+        self.x0, self.y0 = x0, y0
+        self.nx, self.ny = int((x1 - x0) / g) + 1, int((y1 - y0) / g) + 1
+        self.half = s["track_mm"] / 2
+        self.reach = s["clearance_mm"] + self.half  # a track centre must stay this far from other copper
+        self.net_id = {n: i + 1 for i, n in enumerate(nets)}
+        self.own = {L: array("i", bytes(4 * self.nx * self.ny)) for L in LAYERS}
+        self._edges(board)
+        for f in board["footprints"]:
+            for p in f["pads"]:
+                b = pad_box(p)
+                for L in pad_layers(p):
+                    self.claim_box(L, p["net"], b, self.reach)
+        for t in board["tracks"]:
+            if t["uuid"] not in skip_tracks and t["layer"] in LAYERS:
+                self.claim_seg(t["layer"], t["net"], (t["x1_mm"], t["y1_mm"], t["x2_mm"], t["y2_mm"]), t["width_mm"] / 2 + self.reach)
+        for v in board["vias"]:
+            if v["uuid"] not in skip_vias:
+                for L in LAYERS:
+                    self.claim_disc(L, v["net"], v["x_mm"], v["y_mm"], v["size_mm"] / 2 + self.reach)
+        for z in board.get("zones", []):
+            ko = z.get("keepout")
+            if ko and not ko.get("tracks", True):
+                for L in z.get("layers") or [z["layer"]]:
+                    if L in LAYERS:
+                        self._wall_poly(L, z["outline"])
+
+    # ---- cells -------------------------------------------------------------------------------------
+    def cell(self, x, y):
+        return min(self.nx - 1, max(0, round((x - self.x0) / self.g))), min(self.ny - 1, max(0, round((y - self.y0) / self.g)))
+
+    def xy(self, i, j):
+        return (r4(self.x0 + i * self.g), r4(self.y0 + j * self.g))
+
+    def _set(self, L, idx, nid):
+        o = self.own[L]
+        v = o[idx]
+        if v == 0:
+            o[idx] = nid
+        elif v > 0 and v != nid:
+            o[idx] = -2
+
+    def _cells(self, bx0, by0, bx1, by1):
+        g = self.g
+        i0, j0 = max(0, int((bx0 - self.x0) / g)), max(0, int((by0 - self.y0) / g))
+        i1, j1 = min(self.nx - 1, int((bx1 - self.x0) / g) + 1), min(self.ny - 1, int((by1 - self.y0) / g) + 1)
+        for j in range(j0, j1 + 1):
+            y = self.y0 + j * g
+            for i in range(i0, i1 + 1):
+                yield i, j, self.x0 + i * g, y
+
+    def _nid(self, net):
+        return self.net_id.get(net, -2) if net else -2  # unnamed copper (no net) is a wall
+
+    def claim_box(self, L, net, b, r):
+        nid = self._nid(net)
+        for i, j, x, y in self._cells(b[0] - r, b[1] - r, b[2] + r, b[3] + r):
+            if box_dist(b, x, y) <= r:
+                self._set(L, j * self.nx + i, nid)
+
+    def claim_seg(self, L, net, seg, r):
+        nid = self._nid(net)
+        ax, ay, bx, by = seg
+        for i, j, x, y in self._cells(min(ax, bx) - r, min(ay, by) - r, max(ax, bx) + r, max(ay, by) + r):
+            if seg_point_dist(ax, ay, bx, by, x, y) <= r:
+                self._set(L, j * self.nx + i, nid)
+
+    def claim_disc(self, L, net, cx, cy, r):
+        nid = self._nid(net)
+        for i, j, x, y in self._cells(cx - r, cy - r, cx + r, cy + r):
+            if math.hypot(x - cx, y - cy) <= r:
+                self._set(L, j * self.nx + i, nid)
+
+    def _edges(self, board):
+        """Outside the outline, and within the edge clearance of it, is a wall on both layers."""
+        segs = board["outline"]
+        for j in range(self.ny):
+            y = self.y0 + j * self.g
+            for i in range(self.nx):
+                if not inside_outline(board, self.x0 + i * self.g, y + 1e-7):
+                    for L in LAYERS:
+                        self.own[L][j * self.nx + i] = -1
+        r = self.s["edge_mm"] + self.half
+        for s in segs:
+            (ax, ay), (bx, by) = s["a"], s["b"]
+            for i, j, x, y in self._cells(min(ax, bx) - r, min(ay, by) - r, max(ax, bx) + r, max(ay, by) + r):
+                if seg_point_dist(ax, ay, bx, by, x, y) <= r:
+                    for L in LAYERS:
+                        self.own[L][j * self.nx + i] = -1
+
+    def _wall_poly(self, L, pts):
+        xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+        poly = [{"a": pts[k], "b": pts[(k + 1) % len(pts)]} for k in range(len(pts))]
+        for i, j, x, y in self._cells(min(xs), min(ys), max(xs), max(ys)):
+            if inside_outline({"outline": poly}, x, y + 1e-7):
+                self.own[L][j * self.nx + i] = -1
+
+    # ---- search ------------------------------------------------------------------------------------
+    def via_fits(self, i, j, nid) -> bool:
+        k = math.ceil((self.s["via_mm"] / 2 - self.half) / self.g)
+        for L in LAYERS:
+            o = self.own[L]
+            for dj in range(-k, k + 1):
+                jj = j + dj
+                if jj < 0 or jj >= self.ny:
+                    return False
+                for di in range(-k, k + 1):
+                    ii = i + di
+                    if ii < 0 or ii >= self.nx:
+                        return False
+                    v = o[jj * self.nx + ii]
+                    if v != 0 and v != nid:
+                        return False
+        return True
+
+    def search(self, nid, a, b, margin):
+        """A* from pad a to pad b ((x, y, layers)) inside a window; a list of (i, j, layer) or None.
+
+        One state per cell and layer (the first time a cell is closed it stays closed), a cost for turning
+        carried with each open entry, and a slightly weighted heuristic: fast, close to shortest.
+        """
+        (ai, aj), (bi, bj) = self.cell(a[0], a[1]), self.cell(b[0], b[1])
+        m = int(margin / self.g)
+        wi0, wi1 = max(0, min(ai, bi) - m), min(self.nx - 1, max(ai, bi) + m)
+        wj0, wj1 = max(0, min(aj, bj) - m), min(self.ny - 1, max(aj, bj) + m)
+        nx, size = self.nx, self.nx * self.ny
+        own = [self.own[L] for L in LAYERS]
+        goal = bj * nx + bi
+        goal_layers = {li for li, L in enumerate(LAYERS) if L in b[2]}
+        W = 1.2
+        limit = max(MAX_EXPANSIONS, (wi1 - wi0 + 1) * (wj1 - wj0 + 1))  # up to every cell of the window on one layer
+
+        def h(i, j):
+            di, dj = abs(i - bi), abs(j - bj)
+            return W * (max(di, dj) + 0.4142 * min(di, dj))
+
+        closed = bytearray(2 * size)
+        via_ok = bytearray(size)  # 0 unknown, 1 fits, 2 does not
+        came: dict = {}
+        heap = []
+        start = aj * nx + ai
+        for li, L in enumerate(LAYERS):
+            if L in a[2]:
+                heapq.heappush(heap, (h(ai, aj), 0.0, start, li, -1, -1))
+        seen = 0
+        while heap:
+            f, gc, idx, li, d, parent = heapq.heappop(heap)
+            key = li * size + idx
+            if closed[key]:
+                continue
+            closed[key] = 1
+            came[key] = parent
+            if idx == goal and li in goal_layers:
+                path = []
+                while key != -1:
+                    path.append((key % size % nx, key % size // nx, LAYERS[key // size]))
+                    key = came[key]
+                return path[::-1]
+            seen += 1
+            if seen > limit:
+                return None
+            i, j = idx % nx, idx // nx
+            o = own[li]
+            for k, (di, dj) in enumerate(DIRS):
+                ii, jj = i + di, j + dj
+                if ii < wi0 or ii > wi1 or jj < wj0 or jj > wj1:
+                    continue
+                n = jj * nx + ii
+                v = o[n]
+                if (v != 0 and v != nid) or closed[li * size + n]:
+                    continue
+                if di and dj:
+                    v1, v2 = o[j * nx + ii], o[jj * nx + i]
+                    if (v1 != 0 and v1 != nid) or (v2 != 0 and v2 != nid):
+                        continue  # no cutting a corner past someone else's copper
+                c = gc + (1.4142 if di and dj else 1.0) + (TURN_COST if d >= 0 and d != k else 0.0)
+                heapq.heappush(heap, (c + h(ii, jj), c, n, li, k, key))
+            ot = 1 - li
+            v = own[ot][idx]
+            if (v == 0 or v == nid) and not closed[ot * size + idx]:
+                if not via_ok[idx]:
+                    via_ok[idx] = 1 if self.via_fits(i, j, nid) else 2
+                if via_ok[idx] == 1:
+                    c = gc + VIA_COST
+                    heapq.heappush(heap, (c + h(i, j), c, idx, ot, -1, key))
+        return None
+
+
+def path_items(grid: Grid, path, net, a, b):
+    """Grid path to tracks and vias: straight runs merged, ends snapped onto the pad centres."""
+    s = grid.s
+    tracks, vias = [], []
+    run = [path[0]]
+
+    def flush(run):
+        pts = [grid.xy(i, j) for i, j, _ in run]
+        if len(run) == 1:
+            return
+        keep = [pts[0]]
+        for k in range(1, len(pts) - 1):
+            (x0, y0), (x1, y1), (x2, y2) = keep[-1], pts[k], pts[k + 1]
+            if abs((x1 - x0) * (y2 - y1) - (y1 - y0) * (x2 - x1)) > 1e-9:
+                keep.append(pts[k])
+        keep.append(pts[-1])
+        for (x1, y1), (x2, y2) in zip(keep, keep[1:]):
+            tracks.append({"x1_mm": x1, "y1_mm": y1, "x2_mm": x2, "y2_mm": y2, "width_mm": s["track_mm"], "layer": run[0][2], "net": net})
+
+    for st in path[1:]:
+        if st[2] != run[-1][2]:
+            flush(run)
+            x, y = grid.xy(st[0], st[1])
+            vias.append({"x_mm": x, "y_mm": y, "size_mm": s["via_mm"], "drill_mm": s["drill_mm"], "net": net})
+            run = [st]
+        else:
+            run.append(st)
+    flush(run)
+    # Snap the two ends onto the pads.
+    if tracks:
+        first = next(t for t in tracks)
+        first["x1_mm"], first["y1_mm"] = r4(a[0]), r4(a[1])
+        last = tracks[-1]
+        last["x2_mm"], last["y2_mm"] = r4(b[0]), r4(b[1])
+    else:  # the pads touch, or only a via between them
+        L = path[0][2]
+        tracks.append({"x1_mm": r4(a[0]), "y1_mm": r4(a[1]), "x2_mm": r4(b[0]), "y2_mm": r4(b[1]), "width_mm": s["track_mm"], "layer": L, "net": net})
+    return [t for t in tracks if (t["x1_mm"], t["y1_mm"]) != (t["x2_mm"], t["y2_mm"])], vias
+
+
+def violations(board, s) -> set[str]:
+    """Tracks closer than the clearance to another net's copper or to the board edge (a bucket grid keeps it fast)."""
+    cl = s["clearance_mm"] - 1e-6
+    B = 2.0
+    buckets: dict = {}
+
+    def put(item, x0, y0, x1, y1):
+        for bi in range(int(x0 // B), int(x1 // B) + 1):
+            for bj in range(int(y0 // B), int(y1 // B) + 1):
+                buckets.setdefault((bi, bj), []).append(item)
+
+    for f in board["footprints"]:
+        for p in f["pads"]:
+            b = pad_box(p)
+            put(("pad", p, pad_layers(p), b), *b)
+    for v in board["vias"]:
+        r = v["size_mm"] / 2
+        put(("via", v, set(LAYERS), None), v["x_mm"] - r, v["y_mm"] - r, v["x_mm"] + r, v["y_mm"] + r)
+    for t in board["tracks"]:
+        put(("track", t, {t["layer"]}, None), min(t["x1_mm"], t["x2_mm"]), min(t["y1_mm"], t["y2_mm"]), max(t["x1_mm"], t["x2_mm"]), max(t["y1_mm"], t["y2_mm"]))
+    bad: set[str] = set()
+    for t in board["tracks"]:
+        seg = (t["x1_mm"], t["y1_mm"], t["x2_mm"], t["y2_mm"])
+        w = t["width_mm"] / 2
+        x0, x1 = min(seg[0], seg[2]), max(seg[0], seg[2])
+        y0, y1 = min(seg[1], seg[3]), max(seg[1], seg[3])
+        near = {id(it[1]): it for bi in range(int((x0 - 1) // B), int((x1 + 1) // B) + 1) for bj in range(int((y0 - 1) // B), int((y1 + 1) // B) + 1)
+                for it in buckets.get((bi, bj), [])}
+        for kind, o, ls, b in near.values():
+            if o is t or o["net"] == t["net"] or t["layer"] not in ls or (not o["net"] and kind != "pad"):
+                continue
+            if kind == "pad":
+                edges = [(b[0], b[1], b[2], b[1]), (b[2], b[1], b[2], b[3]), (b[2], b[3], b[0], b[3]), (b[0], b[3], b[0], b[1])]
+                inside = any(box_dist(b, x, y) == 0 for x, y in ((seg[0], seg[1]), (seg[2], seg[3])))
+                d = 0.0 if inside else min(seg_seg_dist(seg, e) for e in edges)
+                gap = d - w
+            elif kind == "via":
+                gap = seg_point_dist(*seg, o["x_mm"], o["y_mm"]) - o["size_mm"] / 2 - w
+            else:
+                gap = seg_seg_dist(seg, (o["x1_mm"], o["y1_mm"], o["x2_mm"], o["y2_mm"])) - w - o["width_mm"] / 2
+            if gap < cl:
+                # Rip the shorter of two tracks; a pad or via stays.
+                if kind == "track" and math.hypot(o["x2_mm"] - o["x1_mm"], o["y2_mm"] - o["y1_mm"]) < math.hypot(seg[2] - seg[0], seg[3] - seg[1]):
+                    bad.add(o["uuid"])
+                else:
+                    bad.add(t["uuid"])
+    return bad
+
+
+def locked_copper(board) -> tuple[set[str], set[str]]:
+    """Tracks and vias that touch a locked part's pads: never ripped up."""
+    boxes = [(pad_box(p), pad_layers(p)) for f in board["footprints"] if f.get("locked") for p in f["pads"]]
+    ts = {t["uuid"] for t in board["tracks"] if any(t["layer"] in ls and (box_dist(b, t["x1_mm"], t["y1_mm"]) == 0 or box_dist(b, t["x2_mm"], t["y2_mm"]) == 0) for b, ls in boxes)}
+    vs = {v["uuid"] for v in board["vias"] if any(box_dist(b, v["x_mm"], v["y_mm"]) == 0 for b, _ in boxes)}
+    return ts, vs
+
+
+def main() -> int:
+    data = read_input()
+    board, s, scope = data["board"], data["settings"], data["scope"]
+    repair = "--repair" in sys.argv
+    planes = plane_nets(board)
+    all_nets = sorted({p["net"] for f in board["footprints"] for p in f["pads"] if p["net"]} | {t["net"] for t in board["tracks"] if t["net"]})
+    refs = set(as_list(scope.get("refs")))
+    nets = set(as_list(scope.get("nets"))) or {p["net"] for f in board["footprints"] if f["ref"] in refs for p in f["pads"] if p["net"]} or set(all_nets)
+    routed_planes = sorted(n for n in nets if n in planes and not s.get("route_planes"))
+    nets = sorted(n for n in nets if n and (n not in planes or s.get("route_planes")))
+    keep_t, keep_v = locked_copper(board)
+
+    rip_t: set[str] = set()
+    rip_v: set[str] = set()
+    if repair:
+        rip_t = violations(board, s) - keep_t
+        nets = sorted({t["net"] for t in board["tracks"] if t["uuid"] in rip_t})
+    elif scope.get("rip_up"):
+        rip_t = {t["uuid"] for t in board["tracks"] if t["net"] in nets} - keep_t
+        rip_v = {v["uuid"] for v in board["vias"] if v["net"] in nets} - keep_v
+    ops = [{"kind": "delete_track", "uuid": u} for u in sorted(rip_t)] + [{"kind": "delete_via", "uuid": u} for u in sorted(rip_v)]
+    tracks = [t for t in board["tracks"] if t["uuid"] not in rip_t]
+    vias = [v for v in board["vias"] if v["uuid"] not in rip_v]
+
+    pairs = [(d, n, a, b) for n in nets for d, a, b in open_pairs(board, n, tracks, vias)]
+    pairs.sort(key=lambda p: (p[0], p[1], p[2][0], p[3][0]))
+    score = {"open": len(pairs), "routed": 0, "failed": 0, "vias": 0, "length_mm": 0.0, "ripped": len(rip_t) + len(rip_v)}
+    what = "Repair" if repair else "Route"
+    emit("frame", ops=ops, progress=0.0, score=score, note=f"{len(pairs)} connection{'s' if len(pairs) != 1 else ''} to make" + (f", {len(rip_t)} track(s) ripped up" if rip_t else ""))
+    if not pairs:
+        summ = ("No clearance problems to repair" if repair else f"Nothing to route on {len(nets)} net(s)") + (f" ({len(routed_planes)} left to the pour)" if routed_planes else "")
+        emit("result", ops=ops, summary=summ, score=score)
+        return 0
+
+    t0 = time.time()
+    rules = {n: net_rule(s, n) for n in nets}
+    s = {**s, "clearance_mm": max(r["clearance_mm"] for r in rules.values())}
+    best = route_pass(board, s, all_nets, tracks, vias, pairs, rules, ops, score)
+    hard: list = []
+    last = best
+    for attempt in range(2, 5):
+        if not last["failed"] or not best["failed"]:
+            break
+        # Greedy order walls some pads in. Again with everything that has failed so far first; keep the best pass.
+        hard += [(p[2][0], p[3][0]) for p in last["failed"] if (p[2][0], p[3][0]) not in hard]
+        rank = {h: i for i, h in enumerate(hard)}
+        order = sorted(pairs, key=lambda p: rank.get((p[2][0], p[3][0]), len(hard)))
+        emit("frame", ops=ops, replace=True, progress=0.0, score={**score, "routed": 0, "failed": 0, "open": len(pairs)},
+             note=f"Pass {attempt}: {len(hard)} hard connection{'s' if len(hard) != 1 else ''} first")
+        last = again = route_pass(board, s, all_nets, tracks, vias, order, rules, ops, score)
+        if (len(again["failed"]), again["score"]["length_mm"]) < (len(best["failed"]), best["score"]["length_mm"]):
+            best = again
+    sc = best["score"]
+    failed = [f"{p[2][0]}–{p[3][0]}" for p in best["failed"]]
+    summary = (f"{what}: {sc['routed']} of {len(pairs)} connection(s) on {len({p[1] for p in pairs})} net(s), "
+               f"{sc['vias']} via(s), {sc['length_mm']:.0f} mm" + (f"; {len(failed)} could not be routed" if failed else ""))
+    sc["seconds"] = round(time.time() - t0, 1)
+    final = ops + best["ops"]
+    emit("result", ops=final if best["ops"] or rip_t or rip_v else [], summary=summary, score=sc, failed=failed[:20])
+    return 0
+
+
+def route_pass(board, s, all_nets, tracks, vias, pairs, rules, base_ops, score0):
+    """Route the pairs in order. Streams each route; returns its ops, the pairs it could not make and its score."""
+    score = {**score0, "routed": 0, "failed": 0, "vias": 0, "length_mm": 0.0, "open": len(pairs)}
+    # One grid per track width: a cell is free for a track centre of that width. New copper goes into all of them.
+    grids: dict = {}
+    for w in sorted({r["track_mm"] for r in rules.values()}):
+        grids[w] = Grid({**board, "tracks": tracks, "vias": vias}, {**s, "track_mm": w}, all_nets, set(), set())
+    ops: list = []
+    failed = []
+    last_emit = 0.0
+    pending: list = []
+    # Connections the class width cannot make get a second try at the project's minimum width (a neck-down).
+    narrow = s.get("min_track_mm")
+    queue = [(p, None) for p in pairs]
+    k = -1
+
+    def claim(gr, o):
+        if o["kind"] == "add_track":
+            gr.claim_seg(o["layer"], o["net"], (o["x1_mm"], o["y1_mm"], o["x2_mm"], o["y2_mm"]), o["width_mm"] / 2 + gr.reach)
+        elif o["kind"] == "add_via":
+            for L in LAYERS:
+                gr.claim_disc(L, o["net"], o["x_mm"], o["y_mm"], o["size_mm"] / 2 + gr.reach)
+
+    while queue:
+        pair, width = queue.pop(0)
+        d, net, (ka, a), (kb, b) = pair
+        k += 1
+        rule = rules[net] if width is None else {**rules[net], "track_mm": width}
+        if rule["track_mm"] not in grids:
+            emit("frame", ops=[], progress=round(min(k, len(pairs)) / len(pairs), 3), score=score, note=f"Trying {len(queue) + 1} more at {width} mm")
+            grids[rule["track_mm"]] = g2 = Grid({**board, "tracks": tracks, "vias": vias}, {**s, "track_mm": width}, all_nets, set(), set())
+            for o in ops:  # everything routed so far is copper for the new grid too
+                claim(g2, o)
+        grid = grids[rule["track_mm"]]
+        grid.s = {**grid.s, "via_mm": rule["via_mm"], "drill_mm": rule["drill_mm"]}
+        nid = grid.net_id[net]
+        A, Bp = (a["x_mm"], a["y_mm"], pad_layers(a)), (b["x_mm"], b["y_mm"], pad_layers(b))
+        path = None
+        for margin in WINDOWS_MM:
+            path = grid.search(nid, A, Bp, margin)
+            if path:
+                break
+        if not path:
+            if width is None and narrow and narrow < rule["track_mm"]:
+                queue.append((pair, narrow))
+                continue
+            failed.append(pair)
+            score["failed"] += 1
+            score["open"] = len(pairs) - score["routed"] - score["failed"]
+            continue
+        ts, vs = path_items(grid, path, net, A, Bp)
+        new = [track_op(t) for t in ts] + [{"kind": "add_via", **v} for v in vs]
+        for o in new:
+            for gr in grids.values():
+                claim(gr, o)
+        score["length_mm"] = round(score["length_mm"] + sum(math.hypot(t["x2_mm"] - t["x1_mm"], t["y2_mm"] - t["y1_mm"]) for t in ts), 2)
+        ops += new
+        pending += new
+        score["routed"] += 1
+        score["vias"] += len(vs)
+        score["open"] = len(pairs) - score["routed"] - score["failed"]
+        now = time.time()
+        if now - last_emit > 0.05 or not queue:
+            emit("frame", ops=pending, progress=round(min(k + 1, len(pairs)) / len(pairs), 3), score=score, note=f"{net}: {ka} to {kb}")
+            pending, last_emit = [], now
+    if pending:
+        emit("frame", ops=pending, progress=1.0, score=score, note="")
+    return {"ops": ops, "failed": failed, "score": score}
+
+
+if __name__ == "__main__":
+    sys.exit(main())

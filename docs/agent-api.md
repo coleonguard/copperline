@@ -126,6 +126,26 @@ See before you judge layout: snapshot gives an image of the board (or schematic 
 - `preview` (job, needs `run`): Run design actions on a scratch copy and return how the results would change (default: DRC). Nothing in the project changes.
   - arguments: actions, only?; example `{"actions":[{"action":"move_part","args":{"ref":"U6","x_mm":120,"y_mm":95,"rot_deg":0}}]}`
 
+## layout
+
+Layout jobs do the heavy work: place (annealing), route (a maze router on both layers), repair_routes (rip up clearance violations and reconnect), clean_silk (references off pads and each other) and draw_marks (housing and keep-out marks from copperline/marks.json). Each runs on the board as it is, the person watches it on the board, and it ends as one proposal with its DRC result; the person accepts or rejects it. One runs at a time. They return at once with a job: follow it with get_layout_job or wait for the job event, then read the proposal. Scope them (refs, nets) to what you were asked about: a whole-board placement rips up most of the routing. Place, then route what it ripped up.
+
+- `place` (job, needs `propose`): Place parts by annealing (wire length, decoupling next to its IC, congestion), then legalise. Moves the parts given, or every unlocked part. Rips up the routing it breaks. Ends as a proposal the person accepts or rejects.
+  - arguments: refs?, seed?, iterations?; example `{"refs":["C7"],"iterations":500}`
+- `route` (job, needs `propose`): Route open connections with a maze router (both layers, vias, net-class widths). The nets given, the nets of the parts given, or every net; rip_up redoes their routing from scratch. Poured nets are left to the pour. Ends as a proposal the person accepts or rejects.
+  - arguments: nets?, refs?, rip_up?; example `{"nets":["/I2C_SDA"]}`
+- `repair_routes` (job, needs `propose`): Rip up every track in a clearance violation and route what that leaves open. Ends as a proposal the person accepts or rejects.
+  - arguments: none; example `{}`
+- `clean_silk` (job, needs `propose`): Move each reference that sits on a pad, another reference or the board edge to a clear spot by its part (the fab layer if there is none). Ends as a proposal the person accepts or rejects.
+  - arguments: refs?; example `{}`
+- `draw_marks` (job, needs `propose`): Draw the housing and keep-out marks defined in copperline/marks.json around their parts on user layers, replacing the last ones. Ends as a proposal the person accepts or rejects.
+  - arguments: none; example `{}`
+- `get_layout_job` (read, needs `read`): A layout job: running (progress, score, what it is doing), done (its proposal and summary), failed or stopped. Without job: the recent ones.
+  - arguments: job?; example `{}`
+- `stop_layout_job` (job, needs `propose`): Stop a running layout job. Nothing it did is kept.
+  - arguments: job; example `{"job":"L1"}`
+- events: `job`
+
 ## fab
 
 Export writes the JLCPCB package locally and never uploads or orders; it is refused while a check is not passing unless force is true, and you never force without the person agreeing.

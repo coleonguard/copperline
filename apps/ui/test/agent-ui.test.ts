@@ -7,7 +7,7 @@ import type { StreamEvent } from '../src/types';
 import { ev } from './fixtures';
 
 const HERE = typeof __dirname === 'string' ? __dirname : dirname(fileURLToPath(import.meta.url));
-const board = { layers: [], outline: [], footprints: [], tracks: [], vias: [], zones: [], nets: [] };
+const board = { layers: [], outline: [], footprints: [], tracks: [], vias: [], zones: [], nets: [], marks: [] };
 const withFinding = ev({ check: 'drc', items: [{ severity: 'error', message: 'a', key: 'first' }, { severity: 'error', message: 'b', key: 'second' }] });
 const loaded: State = reduce(initial, { type: 'loaded', state: { project: { name: 'P', dir: '/x' }, mode: 'watch', board, history: [], outside: null, evidence: [withFinding], threads: [], listening: false,
   agents: [{ name: 'Claude Code', last_seen_ms: 1 }] } });

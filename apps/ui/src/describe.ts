@@ -19,7 +19,19 @@ export function describeOp(op: Op, board: Board | null): string {
     case 'add_track':
       return `Add a ${n(Math.hypot(op.x2_mm - op.x1_mm, op.y2_mm - op.y1_mm))} mm, ${n(op.width_mm)} mm wide track on ${op.net.replace(/^\//, '')} (${op.layer === 'F.Cu' ? 'top' : op.layer === 'B.Cu' ? 'bottom' : op.layer})`;
     case 'set_lock': return `${op.locked ? 'Lock' : 'Unlock'} ${op.ref}`;
+    case 'add_via': return `Add a via on ${op.net.replace(/^\//, '')}`;
+    case 'delete_via': return 'Delete a via';
+    case 'move_ref_text': return op.layer ? `Move ${op.ref}'s reference to ${op.layer}` : `Move ${op.ref}'s reference`;
+    case 'set_marks': return `Draw ${op.rects.length} ${op.tag} mark${op.rects.length === 1 ? '' : 's'}`;
   }
+}
+
+/** Many ops (a layout job's result) in one line: what kind of edits and how many. */
+export function opsSummary(ops: Op[]): string {
+  const c = (k: Op['kind']) => ops.filter((o) => o.kind === k).length;
+  const parts: [number, string, string][] = [[c('move_part'), 'part moved', 'parts moved'], [c('add_track'), 'new track', 'new tracks'], [c('add_via'), 'via', 'vias'],
+    [c('delete_track') + c('delete_via'), 'removed', 'removed'], [c('move_ref_text'), 'reference', 'references'], [c('set_marks'), 'mark set', 'mark sets'], [c('set_lock'), 'lock', 'locks']];
+  return parts.filter(([k]) => k).map(([k, one, many]) => `${k} ${k === 1 ? one : many}`).join(' · ');
 }
 
 export const authorTag = (a: Author): string => (a.kind === 'agent' ? 'AI' : a.kind === 'person' ? 'You' : 'Outside');

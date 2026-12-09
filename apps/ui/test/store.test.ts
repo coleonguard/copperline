@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { initial, reduce } from '../src/store';
 import { change, ev } from './fixtures';
 
-const board = { layers: [], outline: [], footprints: [], tracks: [], vias: [], zones: [], nets: [] };
+const board = { layers: [], outline: [], footprints: [], tracks: [], vias: [], zones: [], nets: [], marks: [] };
 const loaded = reduce(initial, { type: 'loaded', state: { project: { name: 'TL-SN-002', dir: '/x' }, mode: 'watch', board, history: [], outside: null, evidence: [ev({})], threads: [], listening: false } });
 
 describe('reduce', () => {

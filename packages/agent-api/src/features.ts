@@ -182,6 +182,35 @@ export const sight = defineFeature({
   ],
 });
 
+export const layout = defineFeature({
+  id: 'layout',
+  events: ['job'],
+  guidance: 'Layout jobs do the heavy work: place (annealing), route (a maze router on both layers), repair_routes (rip up clearance '
+    + 'violations and reconnect), clean_silk (references off pads and each other) and draw_marks (housing and keep-out marks from '
+    + 'copperline/marks.json). Each runs on the board as it is, the person watches it on the board, and it ends as one proposal with its '
+    + 'DRC result; the person accepts or rejects it. One runs at a time. They return at once with a job: follow it with get_layout_job or '
+    + 'wait for the job event, then read the proposal. Scope them (refs, nets) to what you were asked about: a whole-board placement '
+    + 'rips up most of the routing. Place, then route what it ripped up.',
+  decls: [
+    { name: 'place', doc: 'Place parts by annealing (wire length, decoupling next to its IC, congestion), then legalise. Moves the parts given, or every unlocked part. Rips up the routing it breaks.',
+      input: { refs: z.array(z.string()).optional().describe('parts to move; others stay put'), seed: z.number().int().optional(), iterations: z.number().int().positive().optional() },
+      example: { refs: ['C7'], iterations: 500 }, permission: 'propose', kind: 'job', who: 'both', approval: 'Ends as a proposal the person accepts or rejects.' },
+    { name: 'route', doc: 'Route open connections with a maze router (both layers, vias, net-class widths). The nets given, the nets of the parts given, or every net; rip_up redoes their routing from scratch. Poured nets are left to the pour.',
+      input: { nets: z.array(z.string()).optional(), refs: z.array(z.string()).optional(), rip_up: z.boolean().optional() },
+      example: { nets: ['/I2C_SDA'] }, permission: 'propose', kind: 'job', who: 'both', approval: 'Ends as a proposal the person accepts or rejects.' },
+    { name: 'repair_routes', doc: 'Rip up every track in a clearance violation and route what that leaves open.', input: {},
+      example: {}, permission: 'propose', kind: 'job', who: 'both', approval: 'Ends as a proposal the person accepts or rejects.' },
+    { name: 'clean_silk', doc: 'Move each reference that sits on a pad, another reference or the board edge to a clear spot by its part (the fab layer if there is none).',
+      input: { refs: z.array(z.string()).optional() }, example: {}, permission: 'propose', kind: 'job', who: 'both', approval: 'Ends as a proposal the person accepts or rejects.' },
+    { name: 'draw_marks', doc: "Draw the housing and keep-out marks defined in copperline/marks.json around their parts on user layers, replacing the last ones.",
+      input: {}, example: {}, permission: 'propose', kind: 'job', who: 'both', approval: 'Ends as a proposal the person accepts or rejects.' },
+    { name: 'get_layout_job', doc: 'A layout job: running (progress, score, what it is doing), done (its proposal and summary), failed or stopped. Without job: the recent ones.',
+      input: { job: z.string().optional() }, example: {}, permission: 'read', kind: 'read', who: 'both' },
+    { name: 'stop_layout_job', doc: 'Stop a running layout job. Nothing it did is kept.', input: { job: z.string() },
+      example: { job: 'L1' }, permission: 'propose', kind: 'job', who: 'both' },
+  ],
+});
+
 export const fab = defineFeature({
   id: 'fab',
   events: [],
@@ -211,7 +240,7 @@ export const sessions = defineFeature({
 });
 
 /** In order: the instructions follow it. */
-export const FEATURES: Feature[] = [board, checks, history, threads, feed, view, sight, fab, sessions];
+export const FEATURES: Feature[] = [board, checks, history, threads, feed, view, sight, layout, fab, sessions];
 
 const BY_NAME = new Map<string, Decl>(FEATURES.flatMap((f) => f.decls.map((d) => [d.name, d] as const)));
 export const decl = (name: string): Decl | undefined => BY_NAME.get(name);

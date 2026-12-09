@@ -9,7 +9,7 @@ import { change, ev, thread } from './fixtures';
 afterEach(cleanup);
 const noop = () => undefined;
 const fp = { uuid: 'u', ref: 'U6', value: 'LIS2DW12', layer: 'F.Cu', x_mm: 190, y_mm: 120, rot_deg: 0, locked: false, courtyard: [], pads: [] };
-const board = { layers: [], outline: [], footprints: [fp], tracks: [], vias: [], zones: [], nets: [] } as never;
+const board = { layers: [], outline: [], footprints: [fp], tracks: [], vias: [], zones: [], nets: [], marks: [] } as never;
 
 const asked = thread({ messages: [
   { id: 'm1', author: { kind: 'person' }, text: 'Too close to J9?', at_ms: 1, actions: [] },

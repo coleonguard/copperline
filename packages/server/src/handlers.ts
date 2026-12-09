@@ -5,6 +5,7 @@ import { currentEvidence, exportFab, refreshStock, runChecks, type CheckAdapter,
 import { migrateAnchor, type Activity, type ActionInput, type Anchor, type Author, type Op, type Project, type ScreenContext, type Thread } from '@copperline/engine';
 import type { Jobs } from './jobs.js';
 import { delta, deltaText, preview, type Delta } from './preview.js';
+import type { LayoutJob, LayoutJobs, LayoutKind, LayoutScope } from './layout.js';
 import type { PublicSession, Sessions } from './sessions.js';
 import type { Snapshots } from './snapshot.js';
 
@@ -32,6 +33,7 @@ export interface Deps {
   version: string;
   /** An agent is trying these edits on a scratch copy: the person sees them as a ghost. */
   onTrying?: (agent: string, ops: unknown[]) => void;
+  layout: LayoutJobs;
 }
 
 const LIMIT = 20;
@@ -97,6 +99,18 @@ export function makeHandlers(deps: Deps): { handlers: Record<string, Handler>; n
   const isAgent = (ctx: Ctx) => ctx.principal.kind === 'agent';
   const name = (ctx: Ctx) => (ctx.principal.kind === 'agent' ? ctx.principal.name : 'You');
 
+  const strs = (k: string, v: unknown): Record<string, string[]> => (Array.isArray(v) && v.length ? { [k]: v.map(String) } : {});
+  /** A layout job as an agent reads it: everything but the (large) frame it is drawing. */
+  const layoutView = (j: LayoutJob) => {
+    const { preview: p, ...rest } = j;
+    return { address: `job:${j.id}`, ...rest, drawn: p.length, ...(j.change ? { proposal: `change:${j.change}` } : {}) };
+  };
+  const startLayout = (kind: LayoutKind, ctx: Ctx, scope: LayoutScope, opts: { seed?: number; settings?: Record<string, unknown> } = {}) => {
+    if (project.pendingOutside()) throw new HttpError(409, 'outside edits pending: the person must adopt them first');
+    try {
+      return { ...layoutView(deps.layout.start(kind, ctx.author, scope, opts)), note: 'Running. The person watches it on the board; it ends as a proposal. Follow it with get_layout_job or wait for the job event.' };
+    } catch (e) { throw new HttpError((e as { status?: number }).status ?? 400, (e as Error).message); }
+  };
   const edit = async (ctx: Ctx, ops: Op[], summary: string) => {
     // Without apply, every agent edit is a proposal; part moves and locks always are (decide()).
     const change = await project.submit(ctx.author, ops, summary, isAgent(ctx) && !ctx.grants.includes('apply') ? { propose: true } : {});
@@ -428,6 +442,22 @@ export function makeHandlers(deps: Deps): { handlers: Record<string, Handler>; n
       const ids = Array.isArray(only) && only.length ? only.map(String) : ['drc'];
       const r = await preview(deps.dir, project.pcbFile, ops, deps.checks, await evidence(), ids);
       return { ...r, text: r.deltas.length ? r.deltas.map(deltaText).join('; ') : `No change in ${r.ran.join(', ')}` };
+    },
+
+    // layout jobs
+    place: async ({ refs, seed, iterations }, ctx) => startLayout('place', ctx, { ...strs('refs', refs) }, { ...(num(seed) !== undefined ? { seed: num(seed) } : {}), ...(num(iterations) ? { settings: { iterations: num(iterations) } } : {}) }),
+    route: async ({ nets, refs, rip_up }, ctx) => startLayout('route', ctx, { ...strs('nets', nets), ...strs('refs', refs), ...(rip_up === true ? { rip_up: true } : {}) }),
+    repair_routes: async (_a, ctx) => startLayout('repair', ctx, {}),
+    clean_silk: async ({ refs }, ctx) => startLayout('silk', ctx, { ...strs('refs', refs) }),
+    draw_marks: async (_a, ctx) => startLayout('marks', ctx, {}),
+    get_layout_job: async ({ job }) => {
+      if (!job) return deps.layout.list().map(layoutView);
+      const j = deps.layout.get(String(job));
+      if (!j) throw new HttpError(404, `no layout job ${String(job)}`);
+      return layoutView(j);
+    },
+    stop_layout_job: async ({ job }) => {
+      try { return layoutView(deps.layout.stop(String(job))); } catch (e) { throw new HttpError((e as { status?: number }).status ?? 400, (e as Error).message); }
     },
 
     // fab

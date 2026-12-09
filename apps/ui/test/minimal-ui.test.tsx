@@ -10,7 +10,7 @@ import { change, ev } from './fixtures';
 
 afterEach(cleanup);
 const noop = () => undefined;
-const board = { layers: [], outline: [], footprints: [], tracks: [], vias: [], zones: [], nets: [] };
+const board = { layers: [], outline: [], footprints: [], tracks: [], vias: [], zones: [], nets: [], marks: [] };
 
 describe('hover info', () => {
   it('keeps the explanation out of the page until hovered or focused, then shows it themed', () => {

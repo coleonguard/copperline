@@ -1,0 +1,93 @@
+import math
+import sys
+import unittest
+
+from layout_board import LAYOUT, board, pad, part, run
+
+sys.path.insert(0, str(LAYOUT))
+from common import islands  # noqa: E402
+from route import violations  # noqa: E402
+
+S = {"clearance_mm": 0.2, "track_mm": 0.25, "via_mm": 0.6, "drill_mm": 0.3, "edge_mm": 0.3, "grid_mm": 0.1}
+
+
+def two_resistors(extra=()):
+    return board([part("R1", 2, 5, [pad(1, "A", 2, 3), pad(2, "B", 2, 7)], w=1.2, h=5),
+                  part("R2", 18, 5, [pad(1, "A", 18, 3), pad(2, "B", 18, 7)], w=1.2, h=5), *extra])
+
+
+def apply(b, ops):
+    b = dict(b, tracks=list(b["tracks"]), vias=list(b["vias"]))
+    for i, o in enumerate(ops):
+        if o["kind"] == "add_track":
+            b["tracks"].append({**{k: v for k, v in o.items() if k != "kind"}, "uuid": f"n{i}"})
+        elif o["kind"] == "add_via":
+            b["vias"].append({**{k: v for k, v in o.items() if k != "kind"}, "uuid": f"v{i}", "layers": ["F.Cu", "B.Cu"]})
+        elif o["kind"] == "delete_track":
+            b["tracks"] = [t for t in b["tracks"] if t["uuid"] != o["uuid"]]
+        elif o["kind"] == "delete_via":
+            b["vias"] = [v for v in b["vias"] if v["uuid"] != o["uuid"]]
+    return b
+
+
+class Route(unittest.TestCase):
+    def test_routes_every_open_connection_pad_to_pad_and_streams_each(self):
+        b = two_resistors()
+        frames, res = run("route.py", {"board": b, "settings": S})
+        self.assertEqual(res["score"]["routed"], 2)
+        self.assertEqual(res["score"]["failed"], 0)
+        self.assertGreaterEqual(len(frames), 2)  # the plan, then the routes as they land
+        self.assertEqual(sum(len(f["ops"]) for f in frames), len(res["ops"]))
+        done = apply(b, res["ops"])
+        for net in ("A", "B"):
+            self.assertEqual(len(islands(done, net)), 1, net)
+        self.assertEqual(violations(done, S), set())
+
+    def test_goes_under_a_wall_with_vias(self):
+        # A long pad of another net across the top layer between the two parts.
+        wall = part("W1", 10, 5, [pad(1, "C", 10, 5, w=1.0, h=9.6)], w=1.2, h=9.8)
+        b = two_resistors([wall])
+        _, res = run("route.py", {"board": b, "settings": S, "scope": {"nets": ["A"]}})
+        self.assertEqual(res["score"]["routed"], 1)
+        self.assertGreaterEqual(res["score"]["vias"], 2)
+        done = apply(b, res["ops"])
+        self.assertEqual(len(islands(done, "A")), 1)
+        self.assertEqual(violations(done, S), set())
+
+    def test_leaves_poured_nets_to_the_pour(self):
+        b = two_resistors()
+        b["zones"] = [{"uuid": "z", "net": "B", "layer": "B.Cu", "layers": ["B.Cu"], "outline": [[0, 0], [20, 0], [20, 10], [0, 10]]}]
+        _, res = run("route.py", {"board": b, "settings": S})
+        self.assertEqual(res["score"]["routed"], 1)
+        self.assertNotIn("B", {o["net"] for o in res["ops"] if o["kind"] == "add_track"})
+
+    def test_rip_up_replaces_a_nets_routing(self):
+        old = {"uuid": "old", "x1_mm": 2, "y1_mm": 3, "x2_mm": 18, "y2_mm": 3, "width_mm": 0.25, "layer": "F.Cu", "net": "A"}
+        b = two_resistors()
+        b["tracks"] = [old]
+        _, plain = run("route.py", {"board": b, "settings": S, "scope": {"nets": ["A"]}})
+        self.assertEqual(plain["score"]["open"], 0)  # already connected: nothing to do
+        _, res = run("route.py", {"board": b, "settings": S, "scope": {"nets": ["A"], "rip_up": True}})
+        self.assertIn({"kind": "delete_track", "uuid": "old"}, res["ops"])
+        self.assertEqual(len(islands(apply(b, res["ops"]), "A")), 1)
+
+    def test_repair_rips_up_a_track_through_another_nets_pad_and_reconnects(self):
+        bad = {"uuid": "bad", "x1_mm": 2, "y1_mm": 3, "x2_mm": 2, "y2_mm": 3.01, "width_mm": 0.25, "layer": "F.Cu", "net": "A"}
+        cross = [{"uuid": "x1", "x1_mm": 2, "y1_mm": 3, "x2_mm": 10, "y2_mm": 7, "width_mm": 0.25, "layer": "F.Cu", "net": "A"},
+                 {"uuid": "x2", "x1_mm": 10, "y1_mm": 7, "x2_mm": 18, "y2_mm": 3, "width_mm": 0.25, "layer": "F.Cu", "net": "A"}]
+        b = two_resistors([part("R3", 10, 7, [pad(1, "B", 10, 7)])])
+        b["tracks"] = cross + [bad]
+        self.assertTrue({"x1", "x2"} & violations(b, S))
+        frames, res = run("route.py", {"board": b, "settings": S}, "--repair")
+        self.assertTrue(any(o["kind"] == "delete_track" for o in res["ops"]))
+        done = apply(b, res["ops"])
+        self.assertEqual(violations(done, S), set())
+        self.assertEqual(len(islands(done, "A")), 1)
+
+    def test_same_input_same_result(self):
+        b = two_resistors()
+        self.assertEqual(run("route.py", {"board": b, "settings": S})[1]["ops"], run("route.py", {"board": b, "settings": S})[1]["ops"])
+
+
+if __name__ == "__main__":
+    unittest.main()

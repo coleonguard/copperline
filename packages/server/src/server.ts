@@ -14,6 +14,8 @@ import { z } from 'zod';
 import { bearer, localHost, newToken, same } from './auth.js';
 import { HttpError, makeHandlers, type Ctx, type Principal } from './handlers.js';
 import { Jobs } from './jobs.js';
+import { LayoutJobs, type LayoutJob } from './layout.js';
+import { preview } from './preview.js';
 import { Sessions } from './sessions.js';
 import { Snapshots } from './snapshot.js';
 import { schematicSvg } from './schematic.js';
@@ -34,7 +36,7 @@ export interface Presence { name: string; session?: string; last_seen_ms: number
 /** One agent tool call, as the person sees it: running, then done or error. */
 export interface ToolCall { id: string; agent: string; name: string; kind: string; target?: string; addresses?: string[]; state: 'running' | 'done' | 'error'; started_ms: number; ms?: number; error?: string }
 export type StreamEvent = EngineEvent | { type: 'evidence'; evidence: EvidenceView } | { type: 'listening'; listening: boolean } | { type: 'presence'; agents: Presence[] }
-  | { type: 'tool'; call: ToolCall } | { type: 'trying'; agent: string; ops: unknown[]; at_ms: number };
+  | { type: 'tool'; call: ToolCall } | { type: 'trying'; agent: string; ops: unknown[]; at_ms: number } | { type: 'layout'; job: LayoutJob };
 /** Calls that only wait for news: shown as "listening", not as tool calls. */
 const LISTEN_CALLS = new Set(['next_events', 'wait_for_activity', 'whoami']);
 /** What a call is about, in a few words, from its arguments. */
@@ -157,7 +159,7 @@ export async function startServer(opts: ServerOptions): Promise<Running> {
   const state = async () => ({
     project: { name: basename(project.pcbFile, '.kicad_pcb'), dir: opts.dir },
     mode: project.mode(), board: project.board(), history: project.history(), outside: project.pendingOutside() ?? null,
-    threads: project.threads(), listening: waits > 0, agents: presence.list(), tools: tools.slice(-60),
+    threads: project.threads(), listening: waits > 0, agents: presence.list(), tools: tools.slice(-60), layout: layout.list(),
     evidence: await currentEvidence(opts.dir, checks, store),
   });
 
@@ -173,11 +175,26 @@ export async function startServer(opts: ServerOptions): Promise<Running> {
   let url = '';
   const jobs = new Jobs((job) => project.note({ kind: 'job', text: `${job.what}: ${job.state}${job.error ? ` (${job.error})` : ''}`, addresses: [`job:${job.id}`], data: { job: job.id, state: job.state } }));
   const snapshots = new Snapshots(opts.dir, () => url, token);
+  const layout = new LayoutJobs({
+    dir: opts.dir, pcbFile: () => project.pcbFile,
+    submit: (author, ops, summary) => project.submit(author, ops, summary, { propose: true }),
+    judge: async (ops) => {
+      if (!checks.some((c) => c.id === 'drc')) return undefined;
+      const r = await preview(opts.dir, project.pcbFile, ops, checks, await currentEvidence(opts.dir, checks, store), ['drc']);
+      const d = r.deltas.find((x) => x.check === 'drc');
+      const count = (v: [number | null, number | null] | undefined) => v ? `${v[0] ?? '–'} → ${v[1] ?? '–'}` : undefined;
+      return d ? `DRC ${count(Object.values(d.metrics)[0]) ?? `${d.before} → ${d.after}`}` : 'DRC unchanged';
+    },
+    onUpdate: (job) => broadcast({ type: 'layout', job }),
+    onEnd: (job) => project.note({ kind: 'job', text: `${job.title}: ${job.state}${job.summary ? ` (${job.summary})` : ''}${job.error ? ` (${job.error})` : ''}`,
+      addresses: [`job:${job.id}`, ...(job.change ? [`change:${job.change}`] : [])], data: { job: job.id, state: job.state, ...(job.change ? { change: job.change } : {}) } }),
+  });
   const { handlers, noteDeltas } = makeHandlers({
     project, dir: opts.dir, checks, store, sessions, jobs, snapshots, state,
     broadcastEvidence: (views) => { for (const v of views) broadcast({ type: 'evidence', evidence: v }); },
     setup: (t, name) => setupLines(url, t, name), presence, onListen: setWaits, version: STUDIO_VERSION,
     onTrying: (agent, ops) => broadcast({ type: 'trying', agent, ops, at_ms: Date.now() }),
+    layout,
   });
 
   noteDeltasLater = (views) => { noteDeltas(views); };
