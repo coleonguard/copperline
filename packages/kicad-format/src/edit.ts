@@ -50,7 +50,21 @@ export function moveFootprint(text: string, ref: string, x_mm: number, y_mm: num
       splices.push({ start: a.start, end: a.end, text: `(at ${fmt(ax)} ${fmt(ay)}${newRot || keepZero ? ' ' + fmt(newRot) : ''})` });
     }
   }
+  // The footprint's own zones (an antenna keep-out) are stored in board coordinates: carry them along.
+  const [ox = 0, oy = 0] = nums(atNode);
+  for (const xy of zonePoints(fp)) {
+    const [bx = 0, by = 0] = nums(xy);
+    const local = rotate([bx - ox, by - oy], -oldRot);
+    const [nx, ny] = rotate(local, rot);
+    splices.push({ start: xy.start, end: xy.end, text: `(xy ${fmt(x_mm + nx)} ${fmt(y_mm + ny)})` });
+  }
   return apply(text, splices);
+}
+
+/** Every outline point of the zones inside a footprint. */
+export function zonePoints(fp: SList): SList[] {
+  return children(fp, 'zone').flatMap((z) => [...children(z, 'polygon'), ...children(z, 'filled_polygon')])
+    .flatMap((poly) => children(poly, 'pts')).flatMap((pts) => children(pts, 'xy'));
 }
 
 export function setFootprintLocked(text: string, ref: string, locked: boolean): string {

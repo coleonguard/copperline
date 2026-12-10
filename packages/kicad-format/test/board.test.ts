@@ -122,3 +122,31 @@ describe('rounded pads', () => {
     expect(p.rr_ratio).toBeGreaterThan(0);
   });
 });
+
+describe('footprint library ids', () => {
+  it('are read, so jobs can tell a connector from a capacitor', () => {
+    const b = readBoard(fixturePcb());
+    expect(b.footprints.find((f) => f.ref === 'J1')!.lib).toMatch(/USB/);
+  });
+});
+
+describe('footprint silkscreen', () => {
+  // clean_silk keeps references off the parts' own printed outlines and marks, which KiCad's DRC checks too.
+  it("gives each footprint's silkscreen strokes in board coordinates, on its side, with their width", () => {
+    const b = readBoard(fixturePcb());
+    const withSilk = b.footprints.filter((f) => f.silk?.length);
+    expect(withSilk.length).toBeGreaterThan(b.footprints.length / 2);
+    for (const f of withSilk) {
+      const xs = f.courtyard.map((q) => q[0]);
+      const ys = f.courtyard.map((q) => q[1]);
+      for (const s of f.silk!) {
+        expect(s.layer).toBe(f.layer === 'B.Cu' ? 'B.SilkS' : 'F.SilkS');
+        expect(s.width_mm).toBeGreaterThan(0);
+        for (const [x, y] of [s.a, s.b]) { // silk sits around the part, not at the board origin
+          expect(x).toBeGreaterThan(Math.min(...xs) - 3); expect(x).toBeLessThan(Math.max(...xs) + 3);
+          expect(y).toBeGreaterThan(Math.min(...ys) - 3); expect(y).toBeLessThan(Math.max(...ys) + 3);
+        }
+      }
+    }
+  });
+});

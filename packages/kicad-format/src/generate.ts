@@ -5,7 +5,7 @@
  */
 import { createHash } from 'node:crypto';
 import { readBoard } from './board.js';
-import { EditError, fmt, moveFootprint } from './edit.js';
+import { EditError, fmt, moveFootprint, zonePoints } from './edit.js';
 import { atomValue, child, children, head, parse, quote, type SList } from './sexpr.js';
 
 export interface GenPart {
@@ -56,6 +56,10 @@ export function embedFootprint(p: GenPart, x_mm: number, y_mm: number): string {
     if (!v) continue;
     if (key === 'Reference') splices.push({ start: v.start, end: v.end, text: quote(p.ref) });
     if (key === 'Value') splices.push({ start: v.start, end: v.end, text: quote(p.value) });
+  }
+  for (const xy of zonePoints(root)) {
+    const [zx = 0, zy = 0] = xy.items.slice(1).map((v) => Number(atomValue(v)));
+    splices.push({ start: xy.start, end: xy.end, text: `(xy ${fmt(x_mm + zx)} ${fmt(y_mm + zy)})` });
   }
   for (const [i, pad] of children(root, 'pad').entries()) {
     const num = atomValue(pad.items[1]!);

@@ -13,9 +13,14 @@ export interface Pad {
 export interface Footprint {
   uuid: string; ref: string; value: string; layer: 'F.Cu' | 'B.Cu';
   x_mm: number; y_mm: number; rot_deg: number; locked: boolean; courtyard: Pt[]; pads: Pad[];
+  /** The library footprint it came from, "Library:Name". */
+  lib?: string;
   /** Where the reference is printed, in board coordinates. */
   ref_text?: RefText;
+  /** The footprint's printed strokes (outline, polarity marks), in board coordinates. Text is not included. */
+  silk?: SilkStroke[];
 }
+export interface SilkStroke { a: Pt; b: Pt; width_mm: number; layer: string }
 export interface RefText { x_mm: number; y_mm: number; rot_deg: number; layer: string; size_mm: number; hidden: boolean }
 /** A rectangle drawn by a layout job, in a KiCad group named by its tag. */
 export interface Mark { tag: string; layer: string; x0_mm: number; y0_mm: number; x1_mm: number; y1_mm: number; label?: string }
@@ -178,11 +183,19 @@ function readFootprint(fp: SList): Footprint {
     const m = 0.25;
     courtyard = xs.length ? [[Math.min(...xs) - m, Math.min(...ys) - m], [Math.max(...xs) + m, Math.min(...ys) - m], [Math.max(...xs) + m, Math.max(...ys) + m], [Math.min(...xs) - m, Math.max(...ys) + m]] : [[fx, fy]];
   }
+  const silk: SilkStroke[] = fp.items.filter((x): x is SList => x.kind === 'list' && /^fp_(line|rect|arc|circle|poly)$/.test(head(x) ?? '') && /SilkS$/.test(arg(x, 'layer') ?? ''))
+    .flatMap((g) => {
+      const width_mm = num(arg(child(g, 'stroke') ?? g, 'width') ?? arg(g, 'width')) || 0.12;
+      const layer = arg(g, 'layer')!;
+      return toSegments(shapePoints(g).map(place)).map((sg) => ({ ...sg, width_mm, layer }));
+    });
   const lockedAttr = child(fp, 'locked');
   const locked = fp.items.some((x) => x.kind === 'atom' && x.text === 'locked') || (lockedAttr ? arg(fp, 'locked') !== 'no' : false);
   return {
     uuid: arg(fp, 'uuid') ?? '', ref: props['Reference'] ?? '', value: props['Value'] ?? '',
+    ...(fp.items[1]?.kind === 'atom' && atomValue(fp.items[1]) ? { lib: atomValue(fp.items[1]) } : {}),
     layer: (arg(fp, 'layer') as 'F.Cu' | 'B.Cu') ?? 'F.Cu', x_mm: fx, y_mm: fy, rot_deg: frot, locked, courtyard, pads, ...(ref_text ? { ref_text } : {}),
+    ...(silk.length ? { silk } : {}),
   };
 }
 

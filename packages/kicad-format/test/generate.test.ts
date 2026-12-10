@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { readBoard } from '../src/board.js';
+import { moveFootprint } from '../src/edit.js';
 import { addParts, blankBoard, generateBoard, setOutline, type GenPart } from '../src/generate.js';
 
 const mod = (n: string) => readFileSync(new URL(`./fixtures/mods/${n}.kicad_mod`, import.meta.url), 'utf8');
@@ -74,5 +75,38 @@ describe('building a board up from nothing', () => {
     const g = generateBoard({ name: 'ldo', parts });
     const b = readBoard(g.text);
     for (const f of b.footprints) expect(g.positions[f.ref]).toEqual([f.x_mm, f.y_mm]);
+  });
+});
+
+describe('keep-outs inside a footprint', () => {
+  // A footprint's own zones (an antenna keep-out on a radio module) are stored in board coordinates, so they must
+  // follow the part wherever it is placed, moved or turned.
+  const mod = `(footprint "Ant"
+  (layer "F.Cu")
+  (property "Reference" "REF**" (at 0 -3 0) (layer "F.SilkS"))
+  (property "Value" "Ant" (at 0 3 0) (layer "F.Fab"))
+  (pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu" "F.Mask"))
+  (zone (net 0) (net_name "") (layers "F.Cu" "B.Cu") (hatch edge 0.5)
+    (keepout (tracks not_allowed) (vias not_allowed) (pads not_allowed) (copperpour not_allowed) (footprints not_allowed))
+    (polygon (pts (xy 2 -1) (xy 6 -1) (xy 6 1) (xy 2 1))))
+)`;
+  const part: GenPart = { ref: 'AE1', value: 'Ant', footprint: 'X:Ant', mod, pins: {} };
+  const box = (t: string) => {
+    const z = readBoard(t).zones.find((x) => x.ref === 'AE1')!;
+    const xs = z.outline.map((p) => p[0]);
+    const ys = z.outline.map((p) => p[1]);
+    return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+  };
+  it('sits at the part when the part is added', () => {
+    expect(box(addParts(blankBoard('x', 50, 30), [{ part, x_mm: 110, y_mm: 120, rot_deg: 0 }]))).toEqual([112, 119, 116, 121]);
+  });
+  it('turns with the part', () => {
+    // 90° counter-clockwise on screen (y down): local +x goes to board -y.
+    expect(box(addParts(blankBoard('x', 50, 30), [{ part, x_mm: 110, y_mm: 120, rot_deg: 90 }]))).toEqual([109, 114, 111, 118]);
+  });
+  it('moves with the part', () => {
+    const t = addParts(blankBoard('x', 50, 30), [{ part, x_mm: 110, y_mm: 120, rot_deg: 0 }]);
+    expect(box(moveFootprint(t, 'AE1', 130, 125, 0))).toEqual([132, 124, 136, 126]);
+    expect(box(moveFootprint(t, 'AE1', 130, 125, 180))).toEqual([124, 124, 128, 126]);
   });
 });
