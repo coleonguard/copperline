@@ -21,6 +21,14 @@ class Silk(unittest.TestCase):
         _, res = run("silk.py", {"board": board([r1], size=(2.4, 2.4))})
         self.assertEqual(res["ops"], [{"kind": "move_ref_text", "ref": "R1", "x_mm": 0.7, "y_mm": 1.2, "layer": "F.Fab"}])
 
+    def test_a_reference_box_is_as_long_as_kicad_draws_it(self):
+        # R21 and R13 standing end to end, centres 2.39 mm apart: KiCad DRC reports these two touching.
+        import sys
+        from layout_board import LAYOUT
+        sys.path.insert(0, str(LAYOUT))
+        from silk import hits, text_box
+        self.assertTrue(hits(text_box(173.28, 160.99, "R21", 1.0, 90), text_box(173.28, 158.6, "R13", 1.0, 270)))
+
     def test_keeps_references_off_printed_outlines_and_marks(self):
         # D1's reference sits on its own polarity bar, and R1's on J2's printed outline: KiCad flags both.
         d1 = part("D1", 5, 5, [pad(1, "K", 4.2, 5), pad(2, "A", 5.8, 5)])

@@ -17,11 +17,16 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from layoutlib import as_list, emit, inside_outline, pad_box, r4, read_input  # noqa: E402
 
 CLEAR_MM = 0.15
-CHAR_W = 0.72  # of the text height, Kicad's stroke font with spacing
+# KiCad's stroke font, as kicad-cli 10 draws it at 1 mm with a 0.15 mm stroke: capitals and digits about 0.88 mm
+# a character (W and M 1.1 mm), 1.15 mm tall, stroke included. Rounded up, then the stroke added on every side.
+CHAR_W = 0.87  # of the text height
+WIDE_W = 1.1
+STROKE = 0.15  # of the text height
 
 
 def text_box(x, y, ref, size, rot):
-    w, h = CHAR_W * size * len(ref), size
+    w = size * (sum(WIDE_W if c in "WM" else CHAR_W for c in ref) + STROKE)
+    h = size * (1 + STROKE)
     if round(rot) % 180 == 90:
         w, h = h, w
     return (x - w / 2, y - h / 2, x + w / 2, y + h / 2)
