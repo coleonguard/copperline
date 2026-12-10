@@ -5,7 +5,7 @@
  * description; every other step (finding footprints, reading their pads, adding parts, placing, routing, cleaning
  * silk, checking, fixing, exporting) goes through the studio and reads its answers back, as an agent must.
  *
- *   node scripts/agent-e2e.mjs <studio session.json> [--log out.jsonl] [--shots dir]
+ *   node scripts/agent-e2e.mjs <studio session.json> [--log out.jsonl] [--shots dir] [--edge U1,J1]
  *
  * The studio must be running (copperline serve <empty folder>). The session must have autopilot, or every step
  * waits for the person to accept it (the script then waits too, and says so).
@@ -14,6 +14,7 @@ import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 
 const [sessFile, ...rest] = process.argv.slice(2);
 const log = rest.includes('--log') ? rest[rest.indexOf('--log') + 1] : undefined;
+const edge = rest.includes('--edge') ? rest[rest.indexOf('--edge') + 1].split(',') : undefined;
 const shots = rest.includes('--shots') ? rest[rest.indexOf('--shots') + 1] : undefined;
 if (shots) mkdirSync(shots, { recursive: true });
 const sess = JSON.parse(readFileSync(sessFile, 'utf8'));
@@ -105,31 +106,35 @@ const start = await read('board_summary');
 say(`Board ${me.project}: ${start.parts?.length ?? 0} parts to start with`);
 await call('set_focus', { note: `Building: ${DESCRIPTION}` });
 
-say('1. Footprints');
-const parts = [];
-for (const p of CIRCUIT) {
-  let id = p.want;
-  if (!id.includes(':')) {
-    const found = await read('find_footprint', { text: p.want, limit: 5 });
-    if (!found.footprints.length) throw new Error(`no footprint for ${p.ref} (${p.want})`);
-    id = found.footprints[0].id;
+if (start.parts?.length) {
+  say(`The board already has its parts: laying it out (steps 1-2 skipped)`);
+} else {
+  say('1. Footprints');
+  const parts = [];
+  for (const p of CIRCUIT) {
+    let id = p.want;
+    if (!id.includes(':')) {
+      const found = await read('find_footprint', { text: p.want, limit: 5 });
+      if (!found.footprints.length) throw new Error(`no footprint for ${p.ref} (${p.want})`);
+      id = found.footprints[0].id;
+    }
+    const fp = await read('get_footprint', { id });
+    const numbers = new Set(fp.pads.map((x) => x.number));
+    const unknown = Object.keys(p.pins).filter((n) => !numbers.has(String(n)));
+    if (unknown.length) throw new Error(`${p.ref}: ${id} has no pad ${unknown.join(', ')} (pads: ${[...numbers].join(' ')})`);
+    parts.push({ ref: p.ref, footprint: id, value: p.value, pins: p.pins });
+    say(`  ${p.ref} ${id} (${fp.pads.length} pads, ${fp.size_mm.join(' × ')} mm)`);
   }
-  const fp = await read('get_footprint', { id });
-  const numbers = new Set(fp.pads.map((x) => x.number));
-  const unknown = Object.keys(p.pins).filter((n) => !numbers.has(String(n)));
-  if (unknown.length) throw new Error(`${p.ref}: ${id} has no pad ${unknown.join(', ')} (pads: ${[...numbers].join(' ')})`);
-  parts.push({ ref: p.ref, footprint: id, value: p.value, pins: p.pins });
-  say(`  ${p.ref} ${id} (${fp.pads.length} pads, ${fp.size_mm.join(' × ')} mm)`);
+
+  say('2. Parts on the board');
+  await applied(await call('add_parts', { parts, summary: `Add the ${parts.length} parts for: ${DESCRIPTION}` }));
+  await call('set_outline', { w_mm: 30, h_mm: 22, summary: 'A 30 × 22 mm board' }).then(applied);
+  const placed = await read('board_summary');
+  say(`  ${placed.parts.length} parts, ${placed.nets.length} nets`);
 }
 
-say('2. Parts on the board');
-await applied(await call('add_parts', { parts, summary: `Add the ${parts.length} parts for: ${DESCRIPTION}` }));
-await call('set_outline', { w_mm: 30, h_mm: 22, summary: 'A 30 × 22 mm board' }).then(applied);
-const placed = await read('board_summary');
-say(`  ${placed.parts.length} parts, ${placed.nets.length} nets`);
-
 say('3. Place');
-await job('place', { iterations: 20000 });
+await job('place', { ...(start.parts?.length ? {} : { iterations: 20000 }), ...(edge ? { edge_parts: edge } : {}) });
 say('4. Route');
 await job('route', {});
 say('5. Silkscreen');

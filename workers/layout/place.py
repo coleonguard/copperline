@@ -14,6 +14,7 @@ Moving a part breaks the routing on it: the result also rips up the tracks and v
 from __future__ import annotations
 
 import math
+import re
 import os
 import random
 import sys
@@ -24,6 +25,247 @@ from layoutlib import as_list, box_dist, emit, outline_box, pad_box, pad_layers,
 import place_opt  # noqa: E402  (vendored, byte-identical to Talos)
 
 CHUNKS = 40
+# Parts that belong on the board edge: what plugs in from outside, and radio modules (their antenna wants open air).
+EDGE_LIB = re.compile(r"Connector_USB|USB_|RJ45|Jack|Barrel|SMA|Connector_Coaxial|TerminalBlock|Connector_Card|RF_Module|Antenna", re.I)
+W_EDGE = 20.0
+
+
+class Placer(place_opt.Placer):
+    """The Talos annealer plus one term: edge parts pay for every mm between their courtyard and the board edge."""
+
+    def __init__(self, prob, seed, edge: set[str]):
+        self.edge = edge
+        super().__init__(prob, seed)
+
+    def edge_cost(self, r: str) -> float:
+        if r not in self.edge:
+            return 0.0
+        x0, y0, x1, y1 = self.p.area
+        b = self.box(r, halo=False)
+        return max(0.0, min(b[0] - x0, x1 - b[2], b[1] - y0, y1 - b[3]))
+
+    def edge_jumps(self) -> int:
+        """Try each edge part flush against each board edge (keeping its place along that edge), in each rotation; keep
+        the best if it lowers the part's cost. Small anneal steps cannot carry a connector through the parts between
+        it and the edge once overlap gets expensive; a jump can. Returns how many parts moved."""
+        x0, y0, x1, y1 = self.p.area
+        moved = 0
+        for r in sorted(self.edge):
+            if self.edge_cost(r) < 0.05:
+                continue
+            part = self.parts[r]
+            here = (part.x, part.y, part.rot)
+            nets = self.part_nets[r]
+            best = (self._local_cost({r})[0], here)
+            for rot in place_opt.ROTS:
+                bx0, by0, bx1, by1 = part.shapes[rot][0]
+                snap = lambda v: round(v * 20) / 20
+                cx = min(max(part.x, x0 - bx0), x1 - bx1)
+                cy = min(max(part.y, y0 - by0), y1 - by1)
+                for cand in ((snap(x0 - bx0 + 0.05), snap(cy)), (snap(x1 - bx1 - 0.05), snap(cy)), (snap(cx), snap(y0 - by0 + 0.05)), (snap(cx), snap(y1 - by1 - 0.05))):
+                    self._apply({r: (*cand, rot)}, nets)
+                    c = self._local_cost({r})[0]
+                    if c < best[0] - 1e-9:
+                        best = (c, (*cand, rot))
+                    self._apply({r: here}, nets)
+            if best[1] != here:
+                self._apply({r: best[1]}, nets)
+                moved += 1
+        return moved
+
+    def _local_cost(self, rs):
+        c, nets = super()._local_cost(rs)
+        return c + W_EDGE * sum(self.edge_cost(r) for r in sorted(rs)), nets
+
+    def _legalize_one(self, r: str) -> bool:
+        """Move one illegal part to its cheapest legal spot. The spots tried are the ones touching another part's
+        box or the board edge (a hole always has such a spot), in each rotation, nearest first; Talos's dense
+        0.25 mm spiral needed millions of tries on a crowded board."""
+        part = self.parts[r]
+        ox, oy, orot = part.x, part.y, part.rot
+        x0, y0, x1, y1 = self.p.area
+        gap = 0.06
+        # What r must clear, as overlap_of() sees it: movable neighbours with their halo, fixed ones without.
+        others = [self.box(o, halo=self.parts[o].movable) for o in self.refs if o != r]
+        h = part.halo
+        cands = set()
+        for rot in place_opt.ROTS:
+            bx0, by0, bx1, by1 = part.shapes[rot][0]
+            # Origin positions that put r's (haloed) box against each side of each neighbour, and against each edge.
+            xs = {ox, x0 - bx0, x1 - bx1}
+            ys = {oy, y0 - by0, y1 - by1}
+            for c in others:
+                xs.update((c[2] - (bx0 - h) + gap, c[0] - (bx1 + h) - gap))
+                ys.update((c[3] - (by0 - h) + gap, c[1] - (by1 + h) - gap))
+            near = lambda v, o: abs(v - o)
+            # Each x with the y values nearest the original (and vice versa) keeps this to O(n) per rotation.
+            if len(xs) * len(ys) <= 6000:  # few neighbours (the big-parts pass): try every combination
+                cands.update((x, y, rot) for x in xs for y in ys)
+                continue
+            ys_near = sorted(ys, key=lambda v: near(v, oy))[:12]
+            xs_near = sorted(xs, key=lambda v: near(v, ox))[:12]
+            for x in xs:
+                for y in ys_near:
+                    cands.add((x, y, rot))
+            for y in ys:
+                for x in xs_near:
+                    cands.add((x, y, rot))
+
+        def fits(x, y, rot):
+            bx0, by0, bx1, by1 = part.shapes[rot][0]
+            if x + bx0 < x0 or y + by0 < y0 or x + bx1 > x1 or y + by1 > y1:
+                return False
+            b = (x + bx0 - h, y + by0 - h, x + bx1 + h, y + by1 + h)
+            return not any(min(b[2], c[2]) > max(b[0], c[0]) and min(b[3], c[3]) > max(b[1], c[1]) for c in others)
+
+        snap = lambda v: round(v * 20) / 20
+        legal = []
+        for x, y, rot in cands:
+            for sx in (snap(x), math.ceil(x * 20) / 20, math.floor(x * 20) / 20):
+                for sy in (snap(y), math.ceil(y * 20) / 20, math.floor(y * 20) / 20):
+                    if fits(sx, sy, rot):
+                        bx0, by0, bx1, by1 = part.shapes[rot][0]
+                        at_edge = min(sx + bx0 - x0, sy + by0 - y0, x1 - sx - bx1, y1 - sy - by1) < 0.3
+                        legal.append((abs(sx - ox) + abs(sy - oy) + (0 if rot == orot else 0.5), sx, sy, rot, at_edge))
+                        break
+                else:
+                    continue
+                break
+        if not legal:
+            return False
+        nets = self.part_nets[r]
+        best = None
+        # The nearest few, judged by the full cost; a part that belongs on the edge also gets the nearest spots on it.
+        pool = sorted(set(legal))[:40] + (sorted(c for c in set(legal) if c[4])[:40] if r in self.edge else [])
+        for _, x, y, rot, _ in pool:
+            self._apply({r: (x, y, rot)}, nets)
+            if self.legal(r):
+                c, _ = self._local_cost({r})
+                if best is None or c < best[0]:
+                    best = (c, (x, y, rot))
+            self._apply({r: (ox, oy, orot)}, nets)
+        if best:
+            self._apply({r: best[1]}, nets)
+        return best is not None
+
+    def _legalize_anywhere(self, r: str) -> bool:
+        """Last resort for one part: every spot on a 0.5 mm grid over the board, each rotation; the best of the nearest
+        legal ones by the full cost. Slow (seconds), so it runs only after the contact search found nothing."""
+        part = self.parts[r]
+        ox, oy, orot = part.x, part.y, part.rot
+        x0, y0, x1, y1 = self.p.area
+        h = part.halo
+        others = [self.box(o, halo=self.parts[o].movable) for o in self.refs if o != r]
+        legal = []
+        for rot in place_opt.ROTS:
+            bx0, by0, bx1, by1 = part.shapes[rot][0]
+            x = math.ceil((x0 - bx0) * 2) / 2
+            while x + bx1 <= x1:
+                # The boxes that reach this column; then walk down it.
+                col = [c for c in others if c[0] < x + bx1 + h and c[2] > x + bx0 - h]
+                y = math.ceil((y0 - by0) * 2) / 2
+                while y + by1 <= y1:
+                    b0, b1 = y + by0 - h, y + by1 + h
+                    if not any(c[1] < b1 and c[3] > b0 for c in col):
+                        legal.append((abs(x - ox) + abs(y - oy), x, y, rot))
+                    y += 0.5
+                x += 0.5
+        if not legal:
+            return False
+        nets = self.part_nets[r]
+        best = None
+        for _, x, y, rot in sorted(legal)[:40]:
+            self._apply({r: (x, y, rot)}, nets)
+            if self.legal(r):
+                c, _ = self._local_cost({r})
+                if best is None or c < best[0]:
+                    best = (c, (x, y, rot))
+            self._apply({r: (ox, oy, orot)}, nets)
+        if best:
+            self._apply({r: best[1]}, nets)
+        return best is not None
+
+    def _make_room(self, r: str) -> None:
+        """No hole is big enough for r: put it where it overlaps the least of what can move (never on a fixed part or
+        off the board), then move the parts it lands on, which are smaller (big parts go largest first)."""
+        part = self.parts[r]
+        x0, y0, x1, y1 = self.p.area
+        h = part.halo
+        fixed = [self.box(o, halo=False) for o in self.refs if o != r and not self.parts[o].movable]
+        loose = [self.box(o) for o in self.refs if o != r and self.parts[o].movable]
+        best = None
+        for rot in place_opt.ROTS:
+            bx0, by0, bx1, by1 = part.shapes[rot][0]
+            pitch = max(0.5, min(bx1 - bx0, by1 - by0) / 4)
+            nx, ny = int((x1 - x0 - (bx1 - bx0)) / pitch), int((y1 - y0 - (by1 - by0)) / pitch)
+            for i in range(nx + 1):
+                for j in range(ny + 1):
+                    x = math.ceil((x0 - bx0 + i * pitch) * 20) / 20
+                    y = math.ceil((y0 - by0 + j * pitch) * 20) / 20
+                    if x + bx1 > x1 or y + by1 > y1:
+                        continue
+                    b = (x + bx0 - h, y + by0 - h, x + bx1 + h, y + by1 + h)
+                    if any(min(b[2], c[2]) > max(b[0], c[0]) and min(b[3], c[3]) > max(b[1], c[1]) for c in fixed):
+                        continue
+                    ov = sum(max(0.0, min(b[2], c[2]) - max(b[0], c[0])) * max(0.0, min(b[3], c[3]) - max(b[1], c[1])) for c in loose)
+                    key = (round(ov, 3), abs(x - part.x) + abs(y - part.y))
+                    if best is None or key < best[0]:
+                        best = (key, (x, y, rot))
+        if best is None:
+            return
+        self._apply({r: best[1]}, self.part_nets[r])
+        under = [o for o in self.refs if o != r and self.parts[o].movable and place_opt._overlap(self.box(r), self.box(o))]
+        for o in sorted(under, key=lambda o: (-self._area(o), o)):
+            if not self.legal(o):
+                self._legalize_one(o)
+
+    def legalize(self):
+        """Smallest parts first: moving the resistors out from under a battery holder usually makes the holder legal
+        where it is, instead of searching the board for a hole the holder's size."""
+        # Big parts first, among themselves (and what cannot move): they need the room, and small parts can go
+        # anywhere afterwards.
+        areas = sorted(self._area(r) for r in self.movable)
+        big_cut = max(50.0, 6 * areas[len(areas) // 2]) if areas else 50.0
+        big = [r for r in self.movable if self._area(r) >= big_cut]
+        if big:
+            every = self.refs
+            self.refs = [r for r in every if r in big or not self.parts[r].movable]
+            try:
+                for r in sorted(big, key=lambda r: (-self._area(r), r)):
+                    if not self.legal(r) and not self._legalize_one(r):
+                        self._make_room(r)
+            finally:
+                self.refs = every
+        failed = []
+        for r in sorted(self.movable, key=lambda r: (self._area(r), r)):
+            if not self.legal(r) and not self._legalize_one(r):
+                failed.append(r)
+        still = []
+        for r in failed:
+            # No hole big enough. Slide it back onto the board if it hangs off, then move what sits under it
+            # (smallest first) and try it again.
+            x0, y0, x1, y1 = self.p.area
+            bb = self.box(r, halo=False)
+            dx = max(0.0, x0 - bb[0]) - max(0.0, bb[2] - x1)
+            dy = max(0.0, y0 - bb[1]) - max(0.0, bb[3] - y1)
+            if dx or dy:
+                part = self.parts[r]
+                self._apply({r: (round((part.x + dx) * 20 + 0.49) / 20 if dx > 0 else math.floor((part.x + dx) * 20) / 20,
+                                 round((part.y + dy) * 20 + 0.49) / 20 if dy > 0 else math.floor((part.y + dy) * 20) / 20, part.rot)}, self.part_nets[r])
+            under = [o for o in self.movable if o != r and place_opt._overlap(self.box(r, halo=False), self.box(o))]
+            for o in sorted(under, key=lambda o: (self._area(o), o)):
+                self._legalize_one(o)
+            if not self.legal(r) and not self._legalize_one(r) and not self._legalize_anywhere(r):
+                still.append(r)
+        # A part that is still stuck may be stuck only on another stuck part: try those once more, smallest first.
+        return [r for r in sorted(still, key=lambda r: (self._area(r), r)) if not self.legal(r) and not self._legalize_anywhere(r)]
+
+    def total(self):
+        t = super().total()
+        e = sum(self.edge_cost(r) for r in sorted(self.edge))
+        t["edge"] = e
+        t["cost"] += W_EDGE * e
+        return t
 
 
 def nearest_rot(deg: float) -> int | None:
@@ -35,9 +277,16 @@ def problem(board: dict, scope: dict, s: dict) -> tuple[place_opt.Problem, dict]
     planes = plane_nets(board)
     refs = set(as_list(scope.get("refs")))
     parts: dict = {}
+    # A part's own keep-out that forbids parts (a radio module's antenna area) travels with it: it joins the part's
+    # box, so nothing else lands in it and it stays on the board.
+    owned: dict = {}
+    for z in board.get("zones", []):
+        ko = z.get("keepout")
+        if z.get("ref") and ko and not ko.get("footprints", True):
+            owned.setdefault(z["ref"], []).extend(z["outline"])
     for f in board["footprints"]:
         rot = nearest_rot(f["rot_deg"])
-        local = [rotate((x - f["x_mm"], y - f["y_mm"]), -f["rot_deg"]) for x, y in f["courtyard"]]
+        local = [rotate((x - f["x_mm"], y - f["y_mm"]), -f["rot_deg"]) for x, y in f["courtyard"] + owned.get(f["ref"], [])]
         pads = [(rotate((p["x_mm"] - f["x_mm"], p["y_mm"] - f["y_mm"]), -f["rot_deg"]), p["net"]) for p in f["pads"]]
         shapes = {}
         for R in place_opt.ROTS:
@@ -48,7 +297,7 @@ def problem(board: dict, scope: dict, s: dict) -> tuple[place_opt.Problem, dict]
         parts[f["ref"]] = place_opt.Part(ref=f["ref"], movable=movable, shapes=shapes, x=f["x_mm"], y=f["y_mm"],
                                          rot=rot if rot is not None else 0, halo=0.4 if movable else 0.0)
         if rot is None:  # an odd angle: keep its true box as a fixed obstacle
-            xs, ys = [q[0] for q in f["courtyard"]], [q[1] for q in f["courtyard"]]
+            xs, ys = [q[0] for q in f["courtyard"] + owned.get(f["ref"], [])], [q[1] for q in f["courtyard"] + owned.get(f["ref"], [])]
             box = (min(xs) - f["x_mm"], min(ys) - f["y_mm"], max(xs) - f["x_mm"], max(ys) - f["y_mm"])
             parts[f["ref"]].shapes = {R: (box, shapes[0][1]) for R in place_opt.ROTS}
     # Small parts sit by the IC they share the most signal nets with (decoupling caps, pull-ups).
@@ -63,7 +312,7 @@ def problem(board: dict, scope: dict, s: dict) -> tuple[place_opt.Problem, dict]
     # Keep-outs that forbid footprints are fixed obstacles.
     for k, z in enumerate(board.get("zones", [])):
         ko = z.get("keepout")
-        if ko and not ko.get("footprints", True) and z["outline"]:
+        if ko and not ko.get("footprints", True) and z["outline"] and not z.get("ref"):
             xs, ys = [q[0] for q in z["outline"]], [q[1] for q in z["outline"]]
             cx, cy = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
             box = (min(xs) - cx, min(ys) - cy, max(xs) - cx, max(ys) - cy)
@@ -105,33 +354,50 @@ def main() -> int:
         emit("result", ops=[], summary="Nothing to place: every part in scope is locked", score={})
         return 0
     iterations = int(s.get("iterations") or min(150_000, 600 * len(movable) + 4000))
-    pl = place_opt.Placer(prob, int(data["seed"]))
+    edge = {f["ref"] for f in board["footprints"] if parts[f["ref"]].movable and (f["ref"] in set(as_list(s.get("edge_parts")))
+            or EDGE_LIB.search(f.get("lib") or ""))}
+    pl = Placer(prob, int(data["seed"]), edge)
     start = pl.total()
     score = lambda c: {"wirelength_mm": round(c["wirelength"], 1), "overlap_mm2": round(c["overlap"], 2), "congestion": round(c["congestion"], 1),
                        "cost": round(c["cost"], 1), "start_wirelength_mm": round(start["wirelength"], 1), "parts": len(movable)}
     emit("frame", ops=[], replace=True, progress=0.0, score=score(start), note=f"Placing {len(movable)} part{'s' if len(movable) != 1 else ''}, {iterations} steps")
     # The annealer cools over one call; run it in chunks along the same schedule so the board can watch.
-    t0, t1, step0 = 4.0, 0.02, 12.0
+    # Overlap starts cheap and ends prohibitive: early on a big part (a battery holder, the module) can pass
+    # through the small ones to where its nets want it; packed parts would otherwise pin it in place.
+    # Steps scale with the board, so a part can cross it while the anneal is hot.
+    x0, y0, x1, y1 = prob.area
+    t0, t1, step0 = 4.0, 0.02, max(12.0, 0.35 * max(x1 - x0, y1 - y0))
+    w_end, w_start = prob.w_overlap, float(s.get("overlap_start", 0.3))
     per = max(1, iterations // CHUNKS)
     last = 0.0
     for k in range(CHUNKS):
         a, b = k / CHUNKS, (k + 1) / CHUNKS
+        prob.w_overlap = w_start * (w_end / w_start) ** min(1.0, b / 0.8)
+        if b <= 0.6:  # while the anneal is hot enough to settle what a jump disturbs
+            pl.edge_jumps()
         pl.anneal(per, t0=t0 * (t1 / t0) ** a, t1=t0 * (t1 / t0) ** b, step0=max(0.5, step0 * (1 - a)))
         now = time.time()
         if now - last > 0.1 or k == CHUNKS - 1:
             emit("frame", ops=moves(board, pl.solution()), replace=True, progress=round(0.9 * b, 3), score=score(pl.total()), note="Annealing")
             last = now
+    prob.w_overlap = w_end
     failed = pl.legalize()
     final = pl.total()
     mv = moves(board, pl.solution())
     emit("frame", ops=mv, replace=True, progress=1.0, score=score(final), note="Legal" if not failed else f"Could not make {', '.join(failed)} legal")
+    def blocked(r: str) -> str:
+        what = sorted(o for o in pl.refs if o != r and place_opt._overlap(pl.box(r, halo=False), pl.box(o, halo=False)))
+        x0, y0, x1, y1 = prob.area
+        bb = pl.box(r, halo=False)
+        off = bb[0] < x0 or bb[1] < y0 or bb[2] > x1 or bb[3] > y1
+        return f"{r} still overlaps {', '.join(o.lstrip('~') for o in what) or 'nothing'}{' and the board edge' if off else ''}" if what or off else f"{r} sits too close to its neighbours"
     moved = {m["ref"] for m in mv}
     rips = rip_up(board, moved)
     sc = score(final)
     sc["ripped"] = len(rips)
     summary = (f"Place {len(moved)} part{'s' if len(moved) != 1 else ''}: wire length {start['wirelength']:.0f} → {final['wirelength']:.0f} mm"
                + (f", {sum(1 for r in rips if r['kind'] == 'delete_track')} tracks to re-route" if rips else "")
-               + (f"; {', '.join(failed)} still overlap" if failed else ""))
+               + (f"; {'; '.join(blocked(r) for r in failed)}" if failed else ""))
     emit("result", ops=mv + rips if mv else [], summary=summary, score=sc, failed=failed)
     return 0
 

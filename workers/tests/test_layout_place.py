@@ -47,10 +47,46 @@ class Place(unittest.TestCase):
         self.assertEqual({o["ref"] for o in res["ops"] if o["kind"] == "move_part"}, {"C1"})
         self.assertEqual([o["uuid"] for o in res["ops"] if o["kind"] == "delete_track"], ["t1"])
 
+    def test_connectors_and_radio_modules_end_at_the_board_edge(self):
+        # A USB connector placed mid-board, wired to a chip also mid-board: it still belongs on an edge.
+        u1 = part("U1", 20, 15, [pad(i, n, 19 + (i % 2) * 2, 13.5 + (i // 2) * 1.5) for i, n in enumerate(["DP", "DN", "VB", "G", "E", "F"])], w=3, h=5)
+        j1 = part("J1", 16, 15, [pad(1, "DP", 15.5, 15), pad(2, "DN", 16.5, 15), pad(3, "VB", 16, 16)], w=4, h=3)
+        j1["lib"] = "Connector_USB:USB_C_Receptacle_GCT_USB4105"
+        b = board([u1, j1], size=(40, 30))
+        _, res = run("place.py", {"board": b, "settings": {"iterations": 6000}, "seed": 2})
+        m = {o["ref"]: o for o in res["ops"] if o["kind"] == "move_part"}["J1"]
+        edge = min(m["x_mm"] - 2, 40 - m["x_mm"] - 2, m["y_mm"] - 1.5, 30 - m["y_mm"] - 1.5, m["x_mm"] - 1.5, 40 - m["x_mm"] - 1.5, m["y_mm"] - 2, 30 - m["y_mm"] - 2)
+        self.assertLess(edge, 1.5, m)
+
     def test_same_seed_same_placement(self):
         b = scattered()
         a = run("place.py", {"board": b, "settings": {"iterations": 2000}, "seed": 5})[1]["ops"]
         self.assertEqual(a, run("place.py", {"board": b, "settings": {"iterations": 2000}, "seed": 5})[1]["ops"])
+
+
+    def test_a_parts_own_keepout_moves_with_it_and_stays_clear(self):
+        # A radio module whose antenna keep-out (no parts allowed) sticks out 6 mm to its right. The keep-out belongs
+        # to the module: it must not stay behind as an obstacle where it was drawn, and no other part may end up in it.
+        u1 = part("U1", 12, 15, [pad(1, "A", 11, 15), pad(2, "B", 13, 15)], w=4, h=4)
+        caps = [part(f"C{i}", 4 + i * 4, 4, [pad(1, "A" if i % 2 else "B", 3.5 + i * 4, 4), pad(2, "GND", 4.5 + i * 4, 4)]) for i in range(1, 7)]
+        b = board([u1, *caps], size=(40, 30))
+        b["zones"] = [{"uuid": "z1", "net": "", "layer": "F.Cu", "layers": ["F.Cu"], "ref": "U1",
+                       "outline": [[14, 12], [20, 12], [20, 18], [14, 18]],
+                       "keepout": {"tracks": False, "vias": False, "pads": False, "copperpour": False, "footprints": False}}]
+        _, res = run("place.py", {"board": b, "settings": {"iterations": 6000}, "seed": 1})
+        self.assertEqual(res["score"]["overlap_mm2"], 0)
+        moved = {o["ref"]: o for o in res["ops"] if o["kind"] == "move_part"}
+        u = moved.get("U1", {"x_mm": 12, "y_mm": 15, "rot_deg": 0})
+        # The keep-out, carried along with U1 (local box 2..8 × -3..3 from U1's origin), turned with it.
+        import math
+        a = math.radians(u["rot_deg"])
+        corners = [(x * math.cos(a) + y * math.sin(a), -x * math.sin(a) + y * math.cos(a)) for x, y in ((2, -3), (8, -3), (8, 3), (2, 3))]
+        ko = (u["x_mm"] + min(c[0] for c in corners), u["y_mm"] + min(c[1] for c in corners), u["x_mm"] + max(c[0] for c in corners), u["y_mm"] + max(c[1] for c in corners))
+        for c in caps:
+            m = moved.get(c["ref"], {"x_mm": c["x_mm"], "y_mm": c["y_mm"]})
+            box = (m["x_mm"] - 0.8, m["y_mm"] - 0.5, m["x_mm"] + 0.8, m["y_mm"] + 0.5)
+            self.assertFalse(overlap(box, ko), (c["ref"], m, ko))
+        self.assertTrue(0 <= ko[0] and ko[2] <= 40 and 0 <= ko[1] and ko[3] <= 30, ko)
 
 
 if __name__ == "__main__":
