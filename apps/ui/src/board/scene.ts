@@ -571,6 +571,10 @@ export class BoardScene {
           // A label only once it is big enough to read; smaller, the box alone says where it goes.
           if (size / px >= 9) label(op.ref, op.x_mm, op.y_mm, size * 0.9, op.layer ? 0.45 : 0.9);
           if (f?.ref_text) dashed(g, [f.ref_text.x_mm, f.ref_text.y_mm], [op.x_mm, op.y_mm], 2 * px, 3 * px);
+        } else if (op.kind === 'set_outline') {
+          // A new outline (a placement that grew the board): drawn dashed, with its size.
+          rect(op.x0_mm, op.y0_mm, op.x1_mm, op.y1_mm);
+          label(`${(op.x1_mm - op.x0_mm).toFixed(1)} × ${(op.y1_mm - op.y0_mm).toFixed(1)} mm`, (op.x0_mm + op.x1_mm) / 2, op.y0_mm - Math.max(0.8, 14 * px), Math.max(0.6, 11 * px), 0.8);
         } else if (op.kind === 'set_marks') {
           for (const r of op.rects) {
             rect(r.x0_mm, r.y0_mm, r.x1_mm, r.y1_mm);

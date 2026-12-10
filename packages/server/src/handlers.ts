@@ -486,9 +486,9 @@ export function makeHandlers(deps: Deps): { handlers: Record<string, Handler>; n
     },
 
     // layout jobs
-    place: async ({ refs, seed, iterations, edge_parts, sides, back_parts }, ctx) => startLayout('place', ctx, { ...strs('refs', refs) }, { ...(num(seed) !== undefined ? { seed: num(seed) } : {}),
+    place: async ({ refs, seed, iterations, edge_parts, sides, back_parts, grow }, ctx) => startLayout('place', ctx, { ...strs('refs', refs) }, { ...(num(seed) !== undefined ? { seed: num(seed) } : {}),
       settings: { ...(num(iterations) ? { iterations: num(iterations) } : {}), ...strs('edge_parts', edge_parts), ...strs('back_parts', back_parts),
-        ...(sides === 'both' || sides === 'top' ? { sides } : {}) } }),
+        ...(sides === 'both' || sides === 'top' ? { sides } : {}), ...(grow === true ? { grow: true } : {}) } }),
     route: async ({ nets, refs, rip_up }, ctx) => startLayout('route', ctx, { ...strs('nets', nets), ...strs('refs', refs), ...(rip_up === true ? { rip_up: true } : {}) }),
     repair_routes: async (_a, ctx) => startLayout('repair', ctx, {}),
     clean_silk: async ({ refs }, ctx) => startLayout('silk', ctx, { ...strs('refs', refs) }),

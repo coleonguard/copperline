@@ -430,45 +430,93 @@ def rip_up(board, moved: set[str]) -> list[dict]:
     return [{"kind": "delete_track", "uuid": u} for u in sorted(ts)] + [{"kind": "delete_via", "uuid": u} for u in sorted(vs)]
 
 
+FILL = 0.5  # the share of a grown board's area the parts' boxes (with their spacing) may take
+GROW = 1.15  # how much wider and taller each retry makes the board
+TRIES = 4
+
+
+def with_outline(board: dict, box: tuple[float, float, float, float]) -> dict:
+    """The board with its outline replaced by a rectangle."""
+    x0, y0, x1, y1 = box
+    c = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+    return {**board, "outline": [{"a": list(c[i]), "b": list(c[(i + 1) % 4])} for i in range(4)]}
+
+
+def grown(box, sx: float, sy: float) -> tuple[float, float, float, float]:
+    """A box scaled about its centre, rounded outward to 0.5 mm."""
+    x0, y0, x1, y1 = box
+    cx, cy, hw, hh = (x0 + x1) / 2, (y0 + y1) / 2, (x1 - x0) * sx / 2, (y1 - y0) * sy / 2
+    return (math.floor((cx - hw) * 2) / 2, math.floor((cy - hh) * 2) / 2, math.ceil((cx + hw) * 2) / 2, math.ceil((cy + hh) * 2) / 2)
+
+
 def main() -> int:
     data = read_input()
     board, s, scope = data["board"], data["settings"], data["scope"]
+    grow = bool(s.get("grow"))
     prob, parts, sides = problem(board, scope, s)
     movable = [r for r, p in parts.items() if p.movable]
     if not movable:
         emit("result", ops=[], summary="Nothing to place: every part in scope is locked", score={})
         return 0
     iterations = int(s.get("iterations") or min(150_000, 600 * len(movable) + 4000))
-    edge = {r for r in edge_parts(board, s) if parts[r].movable}
-    pl = Placer(prob, int(data["seed"]), edge, sides)
-    start = pl.total()
-    score = lambda c: {"wirelength_mm": round(c["wirelength"], 1), "overlap_mm2": round(c["overlap"], 2), "congestion": round(c["congestion"], 1),
-                       "cost": round(c["cost"], 1), "start_wirelength_mm": round(start["wirelength"], 1), "parts": len(movable)}
-    emit("frame", ops=[], replace=True, progress=0.0, score=score(start), note=f"Placing {len(movable)} part{'s' if len(movable) != 1 else ''}, {iterations} steps")
-    # The annealer cools over one call; run it in chunks along the same schedule so the board can watch.
-    # Overlap starts cheap and ends prohibitive: early on a big part (a battery holder, the module) can pass
-    # through the small ones to where its nets want it; packed parts would otherwise pin it in place.
-    # Steps scale with the board, so a part can cross it while the anneal is hot.
-    x0, y0, x1, y1 = prob.area
-    t0, t1, step0 = 4.0, 0.02, max(12.0, 0.35 * max(x1 - x0, y1 - y0))
-    w_end, w_start = prob.w_overlap, float(s.get("overlap_start", 0.3))
-    per = max(1, iterations // CHUNKS)
-    last = 0.0
-    for k in range(CHUNKS):
-        a, b = k / CHUNKS, (k + 1) / CHUNKS
-        prob.w_overlap = w_start * (w_end / w_start) ** min(1.0, b / 0.8)
-        if b <= 0.6:  # while the anneal is hot enough to settle what a jump disturbs
-            pl.edge_jumps()
-        pl.anneal(per, t0=t0 * (t1 / t0) ** a, t1=t0 * (t1 / t0) ** b, step0=max(0.5, step0 * (1 - a)))
-        now = time.time()
-        if now - last > 0.1 or k == CHUNKS - 1:
-            emit("frame", ops=moves(board, pl.solution(), sides), replace=True, progress=round(0.9 * b, 3), score=score(pl.total()), note="Annealing")
-            last = now
-    prob.w_overlap = w_end
-    failed = pl.legalize()
+    first_box = outline_box(board)
+    box = first_box
+    outline_op: list[dict] = []
+    if grow:
+        # Too little room to start with: grow the board to what the parts need before annealing at all.
+        pl = Placer(prob, int(data["seed"]), set(), sides)
+        x0, y0, x1, y1 = prob.area
+        need = sum((b[2] - b[0]) * (b[3] - b[1]) for b in (pl.box(r) for r in pl.refs)) / (2 if s.get("sides") == "both" else 1)
+        have = max(1e-6, (x1 - x0) * (y1 - y0))
+        if need > FILL * have:
+            k = math.sqrt(need / (FILL * have))
+            box = grown(first_box, k, k)
+    for attempt in range(TRIES if grow else 1):
+        if box != first_box:
+            board_now = with_outline(board, box)
+            outline_op = [{"kind": "set_outline", "x0_mm": box[0], "y0_mm": box[1], "x1_mm": box[2], "y1_mm": box[3]}]
+            prob, parts, sides = problem(board_now, scope, s)
+        else:
+            board_now = board
+        edge = {r for r in edge_parts(board_now, s) if parts[r].movable}
+        pl = Placer(prob, int(data["seed"]) + attempt, edge, sides)
+        start = pl.total() if attempt == 0 else start
+        score = lambda c: {"wirelength_mm": round(c["wirelength"], 1), "overlap_mm2": round(c["overlap"], 2), "congestion": round(c["congestion"], 1),
+                           "cost": round(c["cost"], 1), "start_wirelength_mm": round(start["wirelength"], 1), "parts": len(movable)}
+        size = f"{box[2] - box[0]:.1f} × {box[3] - box[1]:.1f} mm"
+        note = (f"Placing {len(movable)} part{'s' if len(movable) != 1 else ''}, {iterations} steps" if not outline_op
+                else f"Placing {len(movable)} parts on a {size} board (grown from {first_box[2] - first_box[0]:.1f} × {first_box[3] - first_box[1]:.1f} mm)")
+        emit("frame", ops=outline_op, replace=True, progress=0.0, score=score(pl.total()), note=note)
+        # The annealer cools over one call; run it in chunks along the same schedule so the board can watch.
+        # Overlap starts cheap and ends prohibitive: early on a big part (a battery holder, the module) can pass
+        # through the small ones to where its nets want it; packed parts would otherwise pin it in place.
+        # Steps scale with the board, so a part can cross it while the anneal is hot.
+        x0, y0, x1, y1 = prob.area
+        t0, t1, step0 = 4.0, 0.02, max(12.0, 0.35 * max(x1 - x0, y1 - y0))
+        w_end, w_start = prob.w_overlap, float(s.get("overlap_start", 0.3))
+        per = max(1, iterations // CHUNKS)
+        last = 0.0
+        for k in range(CHUNKS):
+            a, b = k / CHUNKS, (k + 1) / CHUNKS
+            prob.w_overlap = w_start * (w_end / w_start) ** min(1.0, b / 0.8)
+            if b <= 0.6:  # while the anneal is hot enough to settle what a jump disturbs
+                pl.edge_jumps()
+            pl.anneal(per, t0=t0 * (t1 / t0) ** a, t1=t0 * (t1 / t0) ** b, step0=max(0.5, step0 * (1 - a)))
+            now = time.time()
+            if now - last > 0.1 or k == CHUNKS - 1:
+                emit("frame", ops=outline_op + moves(board_now, pl.solution(), sides), replace=True, progress=round(0.9 * b, 3), score=score(pl.total()), note="Annealing")
+                last = now
+        prob.w_overlap = w_end
+        failed = pl.legalize()
+        if not failed or not grow or attempt == TRIES - 1:
+            break
+        box = grown(box, GROW, GROW)
+        emit("frame", ops=outline_op, replace=True, progress=0.0, score=score(pl.total()),
+             note=f"{', '.join(failed[:6])} did not fit: trying a {box[2] - box[0]:.1f} × {box[3] - box[1]:.1f} mm board")
+    board = board_now
     final = pl.total()
     mv = moves(board, pl.solution(), sides)
-    emit("frame", ops=mv, replace=True, progress=1.0, score=score(final), note="Legal" if not failed else f"Could not make {', '.join(failed)} legal")
+    emit("frame", ops=outline_op + mv, replace=True, progress=1.0, score=score(final), note="Legal" if not failed else f"Could not make {', '.join(failed)} legal")
     def blocked(r: str) -> str:
         what = sorted(o for o in pl.refs if o != r and pl.collide(r, o) and place_opt._overlap(pl.box(r, halo=False), pl.box(o, halo=False)))
         x0, y0, x1, y1 = prob.area
@@ -480,11 +528,15 @@ def main() -> int:
     sc = score(final)
     sc["ripped"] = len(rips)
     flipped = sorted(m["ref"] for m in mv if m.get("side") == "bottom")
+    if outline_op:
+        sc["board_w_mm"], sc["board_h_mm"] = round(box[2] - box[0], 1), round(box[3] - box[1], 1)
     summary = (f"Place {len(moved)} part{'s' if len(moved) != 1 else ''}: wire length {start['wirelength']:.0f} → {final['wirelength']:.0f} mm"
+               + (f", board grown from {first_box[2] - first_box[0]:.1f} × {first_box[3] - first_box[1]:.1f} to {box[2] - box[0]:.1f} × {box[3] - box[1]:.1f} mm" if outline_op else "")
                + (f", {len(flipped)} on the bottom ({', '.join(flipped[:8])}{'…' if len(flipped) > 8 else ''})" if flipped else "")
                + (f", {sum(1 for r in rips if r['kind'] == 'delete_track')} tracks to re-route" if rips else "")
-               + (f"; {'; '.join(blocked(r) for r in failed)}" if failed else ""))
-    emit("result", ops=mv + rips if mv else [], summary=summary, score=sc, failed=failed)
+               + (f"; {'; '.join(blocked(r) for r in failed)}" if failed else "")
+               + ("; run it again with grow to make the board bigger" if failed and not grow else ""))
+    emit("result", ops=outline_op + mv + rips if mv else [], summary=summary, score=sc, failed=failed)
     return 0
 
 

@@ -41,6 +41,9 @@ describe('the Run menu', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Run' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Place on both sides' }));
     expect(run).toHaveBeenLastCalledWith('place', { sides: 'both' });
+    fireEvent.click(screen.getByRole('button', { name: 'Run' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Place, growing the board' }));
+    expect(run).toHaveBeenLastCalledWith('place', { grow: true });
   });
 
   it('turns into Stop while a job runs', () => {

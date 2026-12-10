@@ -36,6 +36,24 @@ class Place(unittest.TestCase):
         _, res = run("place.py", {"board": two_big_one_connector(), "settings": {"iterations": 4000}, "seed": 2})
         self.assertFalse(any("side" in o for o in res["ops"]))
         self.assertGreater(res["score"]["overlap_mm2"], 0)
+        self.assertIn("run it again with grow", res["summary"])
+        self.assertFalse(any(o["kind"] == "set_outline" for o in res["ops"]))
+
+    def test_with_grow_the_board_gets_bigger_until_every_part_fits(self):
+        frames, res = run("place.py", {"board": two_big_one_connector(), "settings": {"iterations": 4000, "grow": True}, "seed": 2})
+        self.assertEqual(res["score"]["overlap_mm2"], 0)
+        self.assertEqual(res["failed"], [])
+        o = res["ops"][0]
+        self.assertEqual(o["kind"], "set_outline")  # first, so the moves land on the bigger board
+        w, h = o["x1_mm"] - o["x0_mm"], o["y1_mm"] - o["y0_mm"]
+        self.assertTrue(w > 16 and h > 8, (w, h))
+        self.assertLess(w * h, 16 * 8 * 4)  # grown to what the parts need, not without bound
+        self.assertIn("board grown from 16.0 × 8.0", res["summary"])
+        self.assertEqual((res["score"]["board_w_mm"], res["score"]["board_h_mm"]), (round(w, 1), round(h, 1)))
+        for m in (x for x in res["ops"] if x["kind"] == "move_part"):
+            self.assertTrue(o["x0_mm"] < m["x_mm"] < o["x1_mm"] and o["y0_mm"] < m["y_mm"] < o["y1_mm"], m)
+        # The person watches it on the bigger board: every frame carries the new outline.
+        self.assertTrue(all(f["ops"] and f["ops"][0]["kind"] == "set_outline" for f in frames))
 
 
     def test_pulls_parts_to_what_they_connect_to_streams_positions_and_ends_legal(self):

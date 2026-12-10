@@ -7,6 +7,7 @@ interface Item { id: string; label: string; kind: Kind; help: string; rip?: bool
 const ITEMS: Item[] = [
   { id: 'place', label: 'Place', kind: 'place', help: 'Move parts to shorten wiring, with decoupling next to its IC. Rips up the routing it breaks.' },
   { id: 'place-both', label: 'Place on both sides', kind: 'place', extra: { sides: 'both' }, help: 'Place, letting surface-mount parts go to the bottom where that saves room or wiring. A second assembly side costs more.' },
+  { id: 'place-grow', label: 'Place, growing the board', kind: 'place', extra: { grow: true }, help: 'Place, making the board bigger when the parts do not fit. The new outline is part of the proposal.' },
   { id: 'route', label: 'Route', kind: 'route', help: 'Connect what is open, on both layers with vias, at each net class width.' },
   { id: 'reroute', label: 'Re-route', kind: 'route', rip: true, needsScope: true, help: 'Rip up and route again from scratch.' },
   { id: 'repair', label: 'Repair', kind: 'repair', help: 'Rip up tracks in clearance violations and reconnect them.' },

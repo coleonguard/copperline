@@ -136,7 +136,13 @@ if (start.parts?.length) {
 }
 
 say('3. Place');
-await job('place', { ...(start.parts?.length ? {} : { iterations: 20000 }), ...(edge ? { edge_parts: edge } : {}), ...(sides ? { sides } : {}) });
+const placeArgs = { ...(start.parts?.length ? {} : { iterations: 20000 }), ...(edge ? { edge_parts: edge } : {}), ...(sides ? { sides } : {}) };
+const placed1 = await job('place', placeArgs);
+if (placed1.failed?.length) {
+  // Not every part fits: place again, letting the board grow to what the parts need.
+  say(`  ${placed1.failed.join(', ')} did not fit on the board: placing again, growing the board`);
+  await job('place', { ...placeArgs, grow: true });
+}
 say('4. Route');
 await job('route', {});
 say('5. Silkscreen');
