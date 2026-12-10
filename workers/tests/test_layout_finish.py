@@ -21,6 +21,24 @@ class Silk(unittest.TestCase):
         _, res = run("silk.py", {"board": board([r1], size=(2.4, 2.4))})
         self.assertEqual(res["ops"], [{"kind": "move_ref_text", "ref": "R1", "x_mm": 0.7, "y_mm": 1.2, "layer": "F.Fab"}])
 
+    def test_keeps_references_off_printed_outlines_and_marks(self):
+        # D1's reference sits on its own polarity bar, and R1's on J2's printed outline: KiCad flags both.
+        d1 = part("D1", 5, 5, [pad(1, "K", 4.2, 5), pad(2, "A", 5.8, 5)])
+        d1["silk"] = [{"a": [3.6, 4.0], "b": [3.6, 6.0], "width_mm": 0.12, "layer": "F.SilkS"}]
+        d1["ref_text"].update(x_mm=3.6, y_mm=5, rot_deg=90)
+        j2 = part("J2", 14, 5, [pad(1, "A", 14, 4), pad(2, "B", 14, 6)], w=3, h=5)
+        j2["silk"] = [{"a": [12.4, 2.4], "b": [12.4, 7.6], "width_mm": 0.12, "layer": "F.SilkS"}]
+        r1 = part("R1", 9, 5, [pad(1, "A", 8.5, 5), pad(2, "B", 9.5, 5)])
+        r1["ref_text"].update(x_mm=12.4, y_mm=5, rot_deg=90)
+        _, res = run("silk.py", {"board": board([d1, j2, r1], size=(20, 10))})
+        moved = {o["ref"]: o for o in res["ops"]}
+        self.assertEqual(sorted(moved), ["D1", "R1"])
+        for ref, line_x in (("D1", 3.6), ("R1", 12.4)):
+            o = moved[ref]
+            self.assertNotIn("layer", o)
+            # A 2-letter reference 1 mm high, upright: clear of the line by at least half its width plus 0.15 mm.
+            self.assertTrue(abs(o["x_mm"] - line_x) > 0.72 + 0.06 + 0.15 or abs(o["y_mm"] - 5) > 1.0 + 0.5 + 0.06, o)
+
     def test_clear_board_needs_nothing(self):
         _, res = run("silk.py", {"board": board([part("R1", 5, 5, [pad(1, "A", 4.5, 5), pad(2, "B", 5.5, 5)])])})
         self.assertEqual(res["ops"], [])

@@ -2,7 +2,8 @@
 
 Ported from Talos `silk_pass.py`. A reference that is already clear stays where it is. One that is not is
 tried at spots around its part's courtyard (above, below, left, right, the corners, then a step further
-out); the first spot that is on the board, clear of every pad and every other reference and, if possible,
+out); the first spot that is on the board, clear of every pad, every printed outline or mark (the parts'
+own silkscreen, which KiCad checks text against) and every other reference and, if possible,
 off other parts' bodies, wins. A part with no free spot keeps its reference on the fab layer only (the
 assembly drawing still shows it), which is what a hand layout does on a dense board.
 Deterministic: parts are handled in reference order. Scope: {"refs": [...]} or every part.
@@ -48,6 +49,26 @@ def spots(cy, w, h, gap):
             yield (sx, sy)
 
 
+def seg_hits(b, seg, g) -> bool:
+    """A printed stroke (a segment with a width) within g of box b: the segment is clipped to the grown box."""
+    x0, y0, x1, y1 = b[0] - g - seg["width_mm"] / 2, b[1] - g - seg["width_mm"] / 2, b[2] + g + seg["width_mm"] / 2, b[3] + g + seg["width_mm"] / 2
+    (ax, ay), (bx, by) = seg["a"], seg["b"]
+    t0, t1, dx, dy = 0.0, 1.0, bx - ax, by - ay
+    for p, q in ((-dx, ax - x0), (dx, x1 - ax), (-dy, ay - y0), (dy, y1 - ay)):  # Liang-Barsky
+        if p == 0:
+            if q < 0:
+                return False
+        else:
+            t = q / p
+            if p < 0:
+                t0 = max(t0, t)
+            else:
+                t1 = min(t1, t)
+            if t0 > t1:
+                return False
+    return True
+
+
 def on_board(board, b, edge):
     return all(inside_outline(board, x, y) for x, y in ((b[0] - edge, b[1] - edge), (b[2] + edge, b[1] - edge), (b[0] - edge, b[3] + edge), (b[2] + edge, b[3] + edge)))
 
@@ -65,6 +86,10 @@ def main() -> int:
             for sd in "FB":
                 if p.get("drill_mm") or "*.Cu" in ls or f"{sd}.Cu" in ls:
                     pads[sd].append(grow(pad_box(p), CLEAR_MM))
+    strokes = {"F": [], "B": []}
+    for f in board["footprints"]:
+        for sg in f.get("silk") or []:
+            strokes[side(sg["layer"])].append(sg)
     bodies = {f["ref"]: (min(q[0] for q in f["courtyard"]), min(q[1] for q in f["courtyard"]), max(q[0] for q in f["courtyard"]), max(q[1] for q in f["courtyard"]))
               for f in board["footprints"] if f["courtyard"]}
     body_side = {f["ref"]: side(f["layer"]) for f in board["footprints"]}
@@ -73,6 +98,8 @@ def main() -> int:
     def clear(ref, sd, b, avoid_bodies):
         g = grow(b, CLEAR_MM)
         if not on_board(board, b, s["edge_mm"]) or any(hits(g, p) for p in pads[sd]):
+            return False
+        if any(seg_hits(b, sg, CLEAR_MM) for sg in strokes[sd]):  # printed outlines and marks, its own too
             return False
         if any(o != ref and osd == sd and hits(g, ob) for o, (osd, ob) in texts.items()):
             return False
