@@ -153,6 +153,20 @@ What an agent can do:
 - **Trying things.** `preview` runs edits on a scratch copy and returns how the chosen checks would change,
   without touching the project. `run_checks` can run as a job.
 
+- **Building from nothing.** `copperline serve` on an empty folder makes an empty board. The agent finds
+  footprints (`find_footprint`, `get_footprint` for the pad numbers), adds parts with their nets
+  (`add_parts`), sizes the outline (`set_outline`), and runs `place`, `route`, `repair_routes` and
+  `clean_silk` as jobs. Each job's end arrives on `next_events`; `snapshot` shows the result. With the
+  **Autopilot** preset its changes apply as it goes (each is still a commit you can `undo`, and taking over
+  stops it); without it, each change waits for your Accept. `export_fab` writes the JLCPCB package; parts
+  with no JLCPCB part number are listed so you can add them before ordering assembly.
+
+`scripts/agent-e2e.mjs` plays such an agent over HTTP: from a one-line description to a fab package,
+waiting on `next_events`, looking at each job's result, fixing what DRC reports and asking you before it
+exports with checks not passing. Point it at a session's `{url, token}` file:
+`node scripts/agent-e2e.mjs session.json [--shots dir]`. It is scripted: the circuit is written in the
+script, where a language model would work it out from the description.
+
 Permissions bind agents that work through Copperline. They are not a sandbox: an agent that also has a
 shell runs as you, so it could read `~/.copperline/session.json` (your token) or edit the board files
 directly. Give such agents the shell access you would give them anyway.
@@ -184,12 +198,18 @@ results drawer and the JLCPCB export, and saves the screenshots in `docs/design/
 
 - SPICE, power and stock results come from the models vendored from Talos in `workers/talos/`. They
   are simulations with stated assumptions, not bench measurements; a check that needs the bench says
-  `needs bench`.
+  `needs bench`. They model Talos's circuits, so SPICE and power say `unknown` for a board whose
+  `copperline/checks.json` names no benches or power model.
 - The stock check reads a saved JLCPCB stock snapshot (`sourcing/jlc-stock.json`) until you press
   Refresh stock. The live endpoint is JLCPCB's public website API, not a documented one; it may change.
 - Placement rotations in `cpl.csv` are KiCad's. Check every part in JLCPCB's placement preview.
 - The export has not been sent through a real JLCPCB order yet.
-- No autorouter, placement search or ratsnest yet.
+- Placement, routing, repair and silkscreen jobs are heuristics (simulated annealing, a grid router) checked
+  by KiCad's DRC. Placement keeps every part on the top side; parts that belong on the back are not
+  flipped. Connectors and radio modules are pulled to the board edge; a part's own keep-out (an antenna
+  area) moves with it. Ground pours are not drawn.
+- Turning a description into a circuit is the agent's (language model's) work. `scripts/agent-e2e.mjs`
+  covers everything after that with a circuit written into the script.
 - EasyEDA models on the fixture (fetched 2026-12-09): U1, U9 and U10 fit by pad number within 0.03 mm;
   SW4/SW5 number their pins 1-4 against the board's 1,1,2,2, so they fit by pad positions (0.025 mm) and
   could be half a turn out, which a symmetric switch hides. J9 is do-not-place, with no LCSC number.
