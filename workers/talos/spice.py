@@ -103,10 +103,10 @@ def main() -> int:
     a = common.args()
     parts, nets = common.board(a.project)
     names = common.config(a.project, "spice").get("benches")
-    funcs = [getattr(spice_sim, n) for n in names] if names else [
-        spice_sim.slot_inrush, spice_sim.radio_burst, spice_sim.sw_short, spice_sim.i2c_rise, spice_sim.priority_divider,
-        spice_sim.lamps, spice_sim.tamper, spice_sim.spi_pulldowns, spice_sim.aon_discharge, spice_sim.sn2_switchover,
-        spice_sim.sn2_unplug, spice_sim.sn2_pir_rail]
+    if not names:  # the benches model Talos's circuits: run them only for a project that names them as its own
+        return common.emit("unknown", {}, [{"severity": "warning", "message": "No SPICE benches named for this board: add \"spice\": {\"benches\": [...]} to copperline/checks.json"}],
+                           ["The benches are behavioural models of the Talos circuits (vendor/spice_sim.py); they say nothing about another board"])
+    funcs = [getattr(spice_sim, n) for n in names]
     ng = None
     items, cases, failing, rows, refs, row_nets, charts = [], 0, 0, [], [], [], []
     for f in funcs:

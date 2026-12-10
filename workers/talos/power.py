@@ -15,7 +15,11 @@ import common  # noqa: E402
 def main() -> int:
     a = common.args()
     parts, _ = common.board(a.project)
-    m = importlib.import_module(common.config(a.project, "power").get("model", "power_budget_sn2"))
+    model = common.config(a.project, "power").get("model")
+    if not model:  # the budgets model Talos's sensor nodes: use one only for a project that names it as its own
+        return common.emit("unknown", {}, [{"severity": "warning", "message": "No power model named for this board: add \"power\": {\"model\": \"...\"} to copperline/checks.json"}],
+                           ["The power budgets model the Talos sensor nodes (vendor/power_budget*.py); they say nothing about another board"])
+    m = importlib.import_module(model)
     sleep = m.battery_ua(m.SLEEP_LOADS, m.V_PAIR_NOM, m.REG_EFF_LIGHT)
     radio = m.radio_avg_ua_3v3(m.CHECKINS_PER_DAY + m.EVENTS_PER_DAY) * m.V_RAIL / (m.V_PAIR_NOM * m.REG_EFF_ACTIVE)
     deep = sleep + radio

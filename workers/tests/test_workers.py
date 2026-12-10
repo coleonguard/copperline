@@ -260,3 +260,19 @@ class FindingKeyTest(unittest.TestCase):
         # The same string packages/checks/src/keys.ts gives for this DRC message.
         drc = "Clearance violation (netclass 'Default' clearance 0.2000 mm; actual 0.15 mm) Rectangle on F.Cu, Pad 3 [I2C_SDA] of U6 on F.Cu and track [GND] on F.Cu"
         self.assertEqual(common.finding_key({"ref": "U6", "message": drc}), "u6-pad3-clearance-violation-netclass-default-clearance-actual-rectangle-on-f-cu")
+
+
+class NotSetUpTest(unittest.TestCase):
+    """A project that names no SPICE benches or power model gets "unknown", never Talos's own results as its own."""
+
+    def test_spice_and_power_are_unknown_until_the_project_names_its_models(self) -> None:
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            p = pathlib.Path(d)
+            (p / "other.kicad_pcb").write_text("(kicad_pcb (version 20260206) (generator \"x\"))\n")
+            for worker, key in (("spice.py", "benches"), ("power.py", "model")):
+                r = run(worker, p)
+                self.assertEqual(r["verdict"], "unknown", worker)
+                self.assertEqual(r["metrics"], {}, worker)
+                self.assertIn("copperline/checks.json", r["items"][0]["message"] + " ".join(r["assumptions"]), worker)
+                self.assertIn(key, r["items"][0]["message"], worker)

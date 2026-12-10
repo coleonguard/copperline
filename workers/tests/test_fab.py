@@ -23,6 +23,28 @@ def copy() -> pathlib.Path:
 
 
 class FabTest(unittest.TestCase):
+    def test_a_board_without_part_numbers_still_exports_and_says_which_parts_have_none(self) -> None:
+        # A board built in the studio has no sourcing table yet: the package is still made from the board, with the
+        # LCSC column blank, and the result names every part JLCPCB cannot place until it gets a part number.
+        d = copy()
+        (d / "sourcing" / "jlc-parts.csv").unlink()
+        (d / "intended-netlist.json").unlink()
+        out = subprocess.run([sys.executable, "-I", str(ROOT / "workers/talos/fab.py"), "--project", str(d), "--json"], capture_output=True, text=True, timeout=300)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        r = json.loads(out.stdout)
+        z = zipfile.ZipFile(d / r["zip"])
+        bom = list(csv.DictReader(io.TextIOWrapper(z.open("bom.csv"), "utf-8")))
+        refs = sorted(x for row in bom for x in row["Designator"].split(","))
+        self.assertGreater(len(refs), 50)  # the placeable parts (KiCad leaves out test points and holes)
+        self.assertTrue(all(row["LCSC Part #"] == "" for row in bom))
+        self.assertEqual(sorted(r["unsourced"]), refs)
+        self.assertEqual(r["parts_placed"], 0)
+        manifest = json.loads(z.read("manifest.json"))
+        self.assertEqual(sorted(manifest["unsourced"]), refs)
+        self.assertIn("part number", manifest["sourcing_note"])
+        cpl = list(csv.DictReader(io.TextIOWrapper(z.open("cpl.csv"), "utf-8")))
+        self.assertEqual(sorted(row["Designator"] for row in cpl), refs)
+
     def test_writes_a_jlcpcb_zip(self) -> None:
         d = copy()
         manifest = {"commit": "abc1234def", "checks": {"drc": "pass", "erc": "pass"}}
