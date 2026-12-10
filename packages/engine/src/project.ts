@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'no
 import { join } from 'node:path';
 import { EditError, readBoard, type Board } from '@copperline/kicad-format';
 import { Emitter } from './events.js';
-import { changeCommits, commit, dirtyDesignFiles, headCommit } from './git.js';
+import { changeCommits, changedBetween, commit, dirtyDesignFiles, headCommit } from './git.js';
 import { HISTORY_FILE, readHistory, writeHistory } from './history.js';
 import { applyOps } from './ops.js';
 import { decide } from './policy.js';
@@ -28,19 +28,23 @@ export class Project {
   /** The commit the studio last saw or made; anything else at HEAD moved outside the studio. */
   private knownHead = '';
 
+  /** Folders inside this one that hold other boards (relative): their files and commits are not this board's. */
+  protected exclude: readonly string[] = [];
+
   protected constructor(readonly dir: string, readonly pcbFile: string, changes: Change[], board: Board, protected readonly clock: () => number) {
     this.changes = changes;
     this.currentBoard = board;
     this.threadList = readThreads(dir);
   }
 
-  static async open(dir: string, clock: () => number = Date.now): Promise<Project> {
+  static async open(dir: string, clock: () => number = Date.now, opts: { exclude?: readonly string[] } = {}): Promise<Project> {
     const pcbs = readdirSync(dir).filter((f) => f.endsWith('.kicad_pcb'));
     if (pcbs.length !== 1) throw new Error(`expected one .kicad_pcb in ${dir}, found ${pcbs.length}`);
     const pcbFile = pcbs[0]!;
     const commits = await changeCommits(dir);
     const changes = readHistory(dir).map((c) => (commits.has(c.id) ? { ...c, commit: commits.get(c.id)! } : c));
     const p = new this(dir, pcbFile, changes, readBoard(readFileSync(join(dir, pcbFile), 'utf8')), clock);
+    p.exclude = opts.exclude ?? [];
     p.knownHead = await headCommit(dir);
     return p;
   }
@@ -97,14 +101,14 @@ export class Project {
       const target = this.find(id);
       if (target.state !== 'applied' || !target.commit) throw new Error(`change ${id} is not applied, so there is nothing to undo`);
       if (target.undone_by) throw new Error(`change ${id} was already undone by ${target.undone_by}`);
-      if ((await dirtyDesignFiles(this.dir)).length) throw new Error('outside edits pending: adopt or discard them first');
+      if ((await dirtyDesignFiles(this.dir, this.exclude)).length) throw new Error('outside edits pending: adopt or discard them first');
       const { git } = await import('./git.js');
       const { mkdtempSync, rmSync } = await import('node:fs');
       const { tmpdir } = await import('node:os');
       const tmp = mkdtempSync(join(tmpdir(), 'cl-undo-'));
       let text: string;
       try {
-        const at = (rev: string) => git(this.dir, 'show', `${rev}:${this.pcbFile}`).then((t) => t + '\n').catch(() => '');
+        const at = (rev: string) => git(this.dir, 'show', `${rev}:./${this.pcbFile}`).then((t) => t + '\n').catch(() => '');
         const [mine, base, theirs] = [join(tmp, 'now'), join(tmp, 'base'), join(tmp, 'before')];
         writeFileSync(mine, this.readPcb());
         writeFileSync(base, await at(target.commit));
@@ -277,13 +281,13 @@ export class Project {
 
   /** Start noticing edits made outside the studio (KiCad, an editor, git). Returns a stop function. */
   watch(): () => void {
-    return watchDesignFiles(this.dir, () => { void this.queue.run(() => this.checkOutside()); });
+    return watchDesignFiles(this.dir, () => { void this.queue.run(() => this.checkOutside()); }, 300, this.exclude);
   }
 
   /** Look for design files the studio did not write; announce them once as an outside change. */
   async checkOutside(): Promise<Change | undefined> {
     await this.syncHead();
-    const dirty = await dirtyDesignFiles(this.dir);
+    const dirty = await dirtyDesignFiles(this.dir, this.exclude);
     if (!dirty.length) {
       if (this.outside) {
         // The edit was undone: tell clients the banner can go.
@@ -304,7 +308,7 @@ export class Project {
   /** Commit the outside edits as they are; proposals made against the old version become out of date. */
   adoptOutside(): Promise<Change> {
     return this.queue.run(async () => {
-      const dirty = await dirtyDesignFiles(this.dir);
+      const dirty = await dirtyDesignFiles(this.dir, this.exclude);
       if (!dirty.length) throw new Error('no outside edits to adopt');
       const change: Change = { ...(this.outside ?? { id: 'outside-' + randomUUID().slice(0, 6), author: { kind: 'outside' } as const, ops: [],
         summary: 'Edited outside the studio', base_commit: await headCommit(this.dir), created_ms: this.clock() }), state: 'applied' };
@@ -356,7 +360,10 @@ export class Project {
   private async syncHead(): Promise<void> {
     const head = await headCommit(this.dir);
     if (!this.knownHead || head === this.knownHead) { this.knownHead = head; return; }
+    const before = this.knownHead;
     this.knownHead = head;
+    // Commits that left this board's folder alone (another board of the same repository): nothing to do.
+    if (!(await changedBetween(this.dir, before, head, this.exclude))) return;
     const commits = await changeCommits(this.dir);
     for (const c of this.changes) {
       if (c.state === 'proposed') {
@@ -371,7 +378,7 @@ export class Project {
   }
 
   private async applyChange(change: Change, accepting = false, given?: string): Promise<Change> {
-    if ((await dirtyDesignFiles(this.dir)).length) throw new Error('outside edits pending: adopt or discard them first');
+    if ((await dirtyDesignFiles(this.dir, this.exclude)).length) throw new Error('outside edits pending: adopt or discard them first');
     let text: string;
     try {
       text = given ?? applyOps(this.readPcb(), change.ops);

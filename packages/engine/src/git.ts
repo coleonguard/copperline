@@ -10,23 +10,40 @@ export async function git(dir: string, ...args: string[]): Promise<string> {
 
 export const headCommit = (dir: string): Promise<string> => git(dir, 'rev-parse', 'HEAD');
 
-/** Design files with uncommitted edits (tracked or untracked). */
-export async function dirtyDesignFiles(dir: string): Promise<string[]> {
-  // -z: paths unquoted and NUL-separated (non-ASCII names, renames).
-  const { stdout } = await run('git', ['status', '--porcelain', '-z', '--', '*.kicad_pcb', '*.kicad_sch', '*.kicad_pro'], { cwd: dir, maxBuffer: 64 * 1024 * 1024 });
+/** Pathspecs leaving out folders nested in this one (other boards), relative to it. */
+export const excluding = (exclude: readonly string[]): string[] => exclude.map((e) => `:(exclude)${e}`);
+
+/** The folder's path inside its repository ("" at the root, else ending in "/"). */
+export const repoPrefix = (dir: string): Promise<string> => git(dir, 'rev-parse', '--show-prefix');
+
+/**
+ * Design files with uncommitted edits (tracked or untracked), in this folder and below (less the folders left out),
+ * relative to the folder. A board may sit in a subfolder of a repository that holds several boards.
+ */
+export async function dirtyDesignFiles(dir: string, exclude: readonly string[] = []): Promise<string[]> {
+  // -z: paths unquoted and NUL-separated (non-ASCII names, renames). Git reports them from the repository's root.
+  const { stdout } = await run('git', ['status', '--porcelain', '-z', '--', '*.kicad_pcb', '*.kicad_sch', '*.kicad_pro', ...excluding(exclude)], { cwd: dir, maxBuffer: 64 * 1024 * 1024 });
+  const prefix = await repoPrefix(dir);
   const recs = stdout.split('\0').filter(Boolean);
   const files: string[] = [];
+  const own = (p: string) => { if (p.startsWith(prefix)) files.push(p.slice(prefix.length)); };
   for (let i = 0; i < recs.length; i++) {
     const rec = recs[i]!;
-    files.push(rec.slice(3));
-    if (rec[0] === 'R' || rec[0] === 'C') files.push(recs[++i]!); // rename: the old path follows
+    own(rec.slice(3));
+    if (rec[0] === 'R' || rec[0] === 'C') own(recs[++i]!); // rename: the old path follows
   }
   return files;
 }
 
+/** Whether commits between two revisions changed anything in this folder (less the folders left out). */
+export async function changedBetween(dir: string, from: string, to: string, exclude: readonly string[] = []): Promise<boolean> {
+  const out = await git(dir, 'diff', '--name-only', from, to, '--', '.', ...excluding(exclude)).catch(() => 'unknown');
+  return out.trim() !== '';
+}
+
 /** Map of Copperline change id -> commit, from the Copperline-Change trailers in the log. */
 export async function changeCommits(dir: string): Promise<Map<string, string>> {
-  const out = await git(dir, 'log', '--format=%H %(trailers:key=Copperline-Change,valueonly,separator=%x2C)');
+  const out = await git(dir, 'log', '--format=%H %(trailers:key=Copperline-Change,valueonly,separator=%x2C)', '--', '.');
   const map = new Map<string, string>();
   for (const line of out.split('\n')) {
     const [hash, ids] = line.split(' ');
