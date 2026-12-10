@@ -214,7 +214,10 @@ results drawer and the JLCPCB export, and saves the screenshots in `docs/design/
   where that saves room or wiring. Through-hole parts, connectors and locked parts stay where they are. Connectors and radio modules are pulled to the board edge; a part's own keep-out (an antenna
   area) moves with it. When parts do not fit, placement says so; with `grow: true` (Run → Place, growing
   the board) it makes the outline bigger about its centre until they do, and the new outline is part of
-  the proposal. The grown board is a rectangle sized by a rule of thumb, not a minimum. Ground pours are not drawn.
+  the proposal. The grown board is a rectangle sized by a rule of thumb, not a minimum. A legal layout is
+  never traded for a worse one: when placement finds nothing better it moves nothing (on a board that is
+  already laid out it usually finds nothing better; it cannot yet refine one). The job shows its step,
+  the part it is legalising and the time left. Ground pours are not drawn.
 - Turning a description into a circuit is the agent's (language model's) work. `scripts/agent-e2e.mjs`
   covers everything after that with a circuit written into the script.
 - EasyEDA models on the fixture (fetched 2026-12-09): U1, U9 and U10 fit by pad number within 0.03 mm;

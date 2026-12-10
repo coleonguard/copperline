@@ -1,3 +1,5 @@
+import copy
+import math
 import unittest
 
 from layout_board import board, pad, part, run
@@ -12,6 +14,24 @@ def scattered():
                   part("R1", 3, 27, [pad(1, "C", 2.5, 27), pad(2, "D", 3.5, 27)], locked=True)], size=(40, 30))
 
 
+def moved(b, ops):
+    """The board with a placement's moves applied: pads and courtyard turn about the part as KiCad turns them."""
+    b = copy.deepcopy(b)
+    for o in ops:
+        if o["kind"] != "move_part":
+            continue
+        f = next(x for x in b["footprints"] if x["ref"] == o["ref"])
+        d = math.radians(o["rot_deg"] - f["rot_deg"])
+        c, s = math.cos(d), math.sin(d)
+        tr = lambda x, y: (o["x_mm"] + (x - f["x_mm"]) * c + (y - f["y_mm"]) * s, o["y_mm"] - (x - f["x_mm"]) * s + (y - f["y_mm"]) * c)
+        for p in f["pads"]:
+            p["x_mm"], p["y_mm"] = tr(p["x_mm"], p["y_mm"])
+            p["rot_deg"] = (p.get("rot_deg", 0) + o["rot_deg"] - f["rot_deg"]) % 360
+        f["courtyard"] = [list(tr(*q)) for q in f["courtyard"]]
+        f["x_mm"], f["y_mm"], f["rot_deg"] = o["x_mm"], o["y_mm"], o["rot_deg"]
+    return b
+
+
 def overlap(a, b):
     return min(a[2], b[2]) > max(a[0], b[0]) and min(a[3], b[3]) > max(a[1], b[1])
 
@@ -24,6 +44,22 @@ def two_big_one_connector():
 
 
 class Place(unittest.TestCase):
+    def test_a_legal_layout_is_never_traded_for_a_worse_one(self):
+        # Start from a placement's own result: placing again either does better or moves nothing (and rips up nothing).
+        _, first = run("place.py", {"board": scattered(), "settings": {"iterations": 6000}, "seed": 3})
+        again = moved(scattered(), first["ops"])
+        kept = 0
+        for seed in range(1, 7):
+            frames, res = run("place.py", {"board": again, "settings": {"iterations": 6000}, "seed": seed})
+            self.assertEqual(frames[0]["score"]["overlap_mm2"], 0)
+            if res["ops"]:
+                self.assertLess(res["score"]["cost"], frames[0]["score"]["cost"], seed)
+            else:
+                kept += 1
+                self.assertIn("nothing moved", res["summary"])
+                self.assertEqual(frames[-1]["note"], "Kept the current layout")
+        self.assertGreater(kept, 0)  # the guard is exercised, not only the improvements
+
     def test_with_both_sides_allowed_a_part_that_has_no_room_on_top_goes_to_the_bottom(self):
         _, res = run("place.py", {"board": two_big_one_connector(), "settings": {"iterations": 4000, "sides": "both"}, "seed": 2})
         self.assertEqual(res["score"]["overlap_mm2"], 0)
@@ -61,6 +97,8 @@ class Place(unittest.TestCase):
         frames, res = run("place.py", {"board": b, "settings": {"iterations": 6000}, "seed": 3})
         self.assertGreater(len(frames), 5)
         self.assertTrue(all(f["replace"] for f in frames))
+        self.assertTrue(any(f["note"].startswith("Annealing, ") and " of 40" in f["note"] for f in frames))
+        self.assertEqual(frames[-1]["progress"], 1.0)
         self.assertLess(res["score"]["wirelength_mm"], res["score"]["start_wirelength_mm"])
         self.assertEqual(res["score"]["overlap_mm2"], 0)
         moved = {o["ref"]: o for o in res["ops"] if o["kind"] == "move_part"}

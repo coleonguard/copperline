@@ -193,7 +193,7 @@ export const layout = defineFeature({
     + 'wait for the job event, then read the proposal. Scope them (refs, nets) to what you were asked about: a whole-board placement '
     + 'rips up most of the routing. Place, then route what it ripped up.',
   decls: [
-    { name: 'place', doc: 'Place parts by annealing (wire length, decoupling next to its IC, congestion), then legalise. Moves the parts given, or every unlocked part. Rips up the routing it breaks.',
+    { name: 'place', doc: 'Place parts by annealing (wire length, decoupling next to its IC, congestion), then legalise. Moves the parts given, or every unlocked part. Rips up the routing it breaks. When the layout it starts from is legal and it finds nothing better, it moves nothing and says so.',
       input: { refs: z.array(z.string()).optional().describe('parts to move; others stay put'), seed: z.number().int().optional(), iterations: z.number().int().positive().optional(),
         edge_parts: z.array(z.string()).optional().describe('parts that must sit at the board edge (connectors and radio modules from KiCad\'s libraries are found on their own)'),
         sides: z.enum(['top', 'both']).optional().describe('both lets surface-mount parts go to the bottom when that saves room or wiring (a second assembly side costs more); default top'),

@@ -234,7 +234,7 @@ function JobCard({ job, now_ms }: { job: LayoutJob; now_ms: number }) {
         <div className="job-detail">
           {job.summary ? <div>{job.summary}</div> : null}
           {job.error ? <div className="bad">{job.error}</div> : null}
-          {job.failed?.length ? <div className="dim small">Not routed: {job.failed.slice(0, 6).join(', ')}{job.failed.length > 6 ? '…' : ''}</div> : null}
+          {job.failed?.length ? <div className="dim small">{job.kind === 'place' ? 'Did not fit' : 'Not routed'}: {job.failed.slice(0, 6).join(', ')}{job.failed.length > 6 ? '…' : ''}</div> : null}
           <div className="dim small">{by}{job.change ? ' · proposal above' : ''}</div>
         </div>
       ) : null}

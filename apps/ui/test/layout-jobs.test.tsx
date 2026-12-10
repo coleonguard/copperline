@@ -73,6 +73,13 @@ describe('layout jobs in Activity', () => {
     expect(screen.getByText(/DRC 0 → 0/)).toBeTruthy();
   });
 
+  it('a placement that left parts says they did not fit (not that they were not routed)', () => {
+    const done = job({ kind: 'place', title: 'Place', state: 'done', ended_ms: 9_000, summary: 'Place 3 parts', failed: ['U1', 'U2'], preview: [], progress: 1, score: {} });
+    render(<History history={[]} outside={null} now_ms={60_000} onAccept={noop} onReject={noop} onDiff={noop} onAdopt={noop} layout={[done]} />);
+    fireEvent.click(screen.getByRole('button', { name: /^Place/ }));
+    expect(screen.getByText('Did not fit: U1, U2')).toBeTruthy();
+  });
+
   it('a job proposal reads as counts, not hundreds of edits', () => {
     const ops = [...Array.from({ length: 200 }, () => ({ kind: 'add_track', x1_mm: 0, y1_mm: 0, x2_mm: 1, y2_mm: 0, width_mm: 0.15, layer: 'F.Cu', net: '/A' })),
       { kind: 'add_via', x_mm: 0, y_mm: 0, size_mm: 0.6, drill_mm: 0.3, net: '/A' }, { kind: 'delete_track', uuid: 'x' }] as Change['ops'];

@@ -13,6 +13,7 @@ Moving a part breaks the routing on it: the result also rips up the tracks and v
 """
 from __future__ import annotations
 
+import bisect
 import math
 import re
 import os
@@ -44,6 +45,53 @@ class Placer(place_opt.Placer):
         # ref -> {"fixed": "F"/"B" or None (it may flip), "tht": drilled pads (it is on both sides), "start": "F"/"B"}
         self.sides = sides or {}
         super().__init__(prob, seed)
+
+    on_legalize = None  # called as (parts done, parts to do, part) while legalising, so the person can watch
+    _undo = None  # what the last _apply replaced: (positions before, its nets, their lengths and boxes before)
+
+    def _apply(self, moves, nets):
+        """As the vendored one, but putting back what the last call moved (a rejected annealing step, a spot tried
+        while legalising) restores the nets' lengths and boxes instead of measuring them again: same numbers, in
+        the same order, without a spanning tree per net."""
+        u = self._undo
+        if u is not None and u[1] is nets and u[0] == moves:
+            self._undo = None
+            for n in nets:
+                self._rudy(self.net_box[n], -1)
+            for r, (x, y, rot) in moves.items():
+                part = self.parts[r]
+                part.x, part.y, part.rot = x, y, rot
+            for n in nets:
+                self.net_len[n], self.net_box[n] = u[2][n]
+                self._rudy(self.net_box[n], +1)
+            return
+        before = {r: (self.parts[r].x, self.parts[r].y, self.parts[r].rot) for r in moves}
+        saved = {n: (self.net_len[n], self.net_box[n]) for n in nets}
+        super()._apply(moves, nets)
+        self._undo = (before, nets, saved)
+
+    def _mst(self, pts):
+        """The same rectilinear spanning-tree length as the vendored one (Prim's, same choices, same sums), with
+        the points not yet in the tree kept in lists that shrink as it grows."""
+        n = len(pts)
+        if n < 2:
+            return 0.0
+        if n == 2:
+            return abs(pts[0][0] - pts[1][0]) + abs(pts[0][1] - pts[1][1])
+        kx, ky = pts[0]
+        rest = list(pts[1:])
+        dist = [abs(kx - x) + abs(ky - y) for x, y in rest]
+        total = 0.0
+        while dist:
+            m = min(dist)
+            j = dist.index(m)
+            total += m
+            kx, ky = rest[j]
+            last, dl = rest.pop(), dist.pop()
+            if j < len(dist):
+                rest[j], dist[j] = last, dl
+            dist = [d if d <= (e := abs(kx - x) + abs(ky - y)) else e for d, (x, y) in zip(dist, rest)]
+        return total
 
     def side(self, r: str) -> str:
         s = self.sides.get(r)
@@ -162,22 +210,56 @@ class Placer(place_opt.Placer):
                 for x in xs_near:
                     cands.add((x, y, rot))
 
+        # Obstacles bucketed on a coarse grid, so a spot is checked only against what is near it.
+        G = 2.0
+        grid: dict = {}
+        for rot, others in obs.items():
+            cells: dict = {}
+            for c in others:
+                for gx in range(int(math.floor(c[0] / G)), int(math.floor(c[2] / G)) + 1):
+                    for gy in range(int(math.floor(c[1] / G)), int(math.floor(c[3] / G)) + 1):
+                        cells.setdefault((gx, gy), []).append(c)
+            grid[rot] = cells
+
         def fits(x, y, rot):
             bx0, by0, bx1, by1 = part.shapes[rot][0]
             if x + bx0 < x0 or y + by0 < y0 or x + bx1 > x1 or y + by1 > y1:
                 return False
             b = (x + bx0 - h, y + by0 - h, x + bx1 + h, y + by1 + h)
-            return not any(min(b[2], c[2]) > max(b[0], c[0]) and min(b[3], c[3]) > max(b[1], c[1]) for c in obs[rot])
+            cells = grid[rot]
+            for gx in range(int(math.floor(b[0] / G)), int(math.floor(b[2] / G)) + 1):
+                for gy in range(int(math.floor(b[1] / G)), int(math.floor(b[3] / G)) + 1):
+                    for c in cells.get((gx, gy), ()):
+                        if min(b[2], c[2]) > max(b[0], c[0]) and min(b[3], c[3]) > max(b[1], c[1]):
+                            return False
+            return True
 
         snap = lambda v: round(v * 20) / 20
         legal = []
-        for x, y, rot in cands:
+        # Nearest first. Only the nearest 40 legal spots (and, for an edge part, the nearest 40 on the edge) are
+        # judged below, and snapping moves a spot at most 0.05 mm per axis, so once a candidate's distance less
+        # 0.1 mm is beyond the 40th found, no later candidate can make either list: stop there.
+        order = sorted(cands, key=lambda c: (abs(c[0] - ox) + abs(c[1] - oy) + (0 if c[2] == orot else 0.5), c))
+        want_edge = r in self.edge
+        seen: set = set()
+        ds: list = []  # distances of the distinct legal spots, sorted
+        eds: list = []  # the same, for spots on the edge
+        for x, y, rot in order:
+            d0 = abs(x - ox) + abs(y - oy) + (0 if rot == orot else 0.5) - 0.1
+            if len(ds) >= 40 and d0 > ds[39] and (not want_edge or (len(eds) >= 40 and d0 > eds[39])):
+                break
             for sx in (snap(x), math.ceil(x * 20) / 20, math.floor(x * 20) / 20):
                 for sy in (snap(y), math.ceil(y * 20) / 20, math.floor(y * 20) / 20):
                     if fits(sx, sy, rot):
                         bx0, by0, bx1, by1 = part.shapes[rot][0]
                         at_edge = min(sx + bx0 - x0, sy + by0 - y0, x1 - sx - bx1, y1 - sy - by1) < 0.3
-                        legal.append((abs(sx - ox) + abs(sy - oy) + (0 if rot == orot else 0.5), sx, sy, rot, at_edge))
+                        spot = (abs(sx - ox) + abs(sy - oy) + (0 if rot == orot else 0.5), sx, sy, rot, at_edge)
+                        if spot not in seen:
+                            seen.add(spot)
+                            legal.append(spot)
+                            bisect.insort(ds, spot[0])
+                            if at_edge:
+                                bisect.insort(eds, spot[0])
                         break
                 else:
                     continue
@@ -288,7 +370,10 @@ class Placer(place_opt.Placer):
             finally:
                 self.refs = every
         failed = []
-        for r in sorted(self.movable, key=lambda r: (self._area(r), r)):
+        todo = [r for r in sorted(self.movable, key=lambda r: (self._area(r), r)) if not self.legal(r)]
+        for i, r in enumerate(todo):
+            if self.on_legalize:
+                self.on_legalize(i, len(todo), r)
             if not self.legal(r) and not self._legalize_one(r):
                 failed.append(r)
         still = []
@@ -480,7 +565,9 @@ def main() -> int:
             board_now = board
         edge = {r for r in edge_parts(board_now, s) if parts[r].movable}
         pl = Placer(prob, int(data["seed"]) + attempt, edge, sides)
-        start = pl.total() if attempt == 0 else start
+        if attempt == 0:
+            start = pl.total()
+            start_legal = all(pl.legal(r) for r in pl.movable)
         score = lambda c: {"wirelength_mm": round(c["wirelength"], 1), "overlap_mm2": round(c["overlap"], 2), "congestion": round(c["congestion"], 1),
                            "cost": round(c["cost"], 1), "start_wirelength_mm": round(start["wirelength"], 1), "parts": len(movable)}
         size = f"{box[2] - box[0]:.1f} × {box[3] - box[1]:.1f} mm"
@@ -496,6 +583,25 @@ def main() -> int:
         w_end, w_start = prob.w_overlap, float(s.get("overlap_start", 0.3))
         per = max(1, iterations // CHUNKS)
         last = 0.0
+        began = time.time()
+
+        def left(p: float) -> str:
+            # Time left, judged from the time so far: shown once there is enough to judge by.
+            el = time.time() - began
+            if p < 0.05 or el < 2:
+                return ""
+            sec = el * (1 - p) / p
+            return f" · about {max(1, round(sec))} s left" if sec < 90 else f" · about {round(sec / 60)} min left"
+
+        def legalising(i: int, n: int, r: str) -> None:
+            nonlocal last
+            now = time.time()
+            if now - last > 0.25:
+                p = 0.9 + 0.1 * i / max(1, n)
+                emit("frame", ops=outline_op + moves(board_now, pl.solution(), sides), replace=True, progress=round(p, 3), score=score(pl.total()),
+                     note=f"Making parts legal: {r} ({i + 1} of {n}){left(p)}")
+                last = now
+        pl.on_legalize = legalising
         for k in range(CHUNKS):
             a, b = k / CHUNKS, (k + 1) / CHUNKS
             prob.w_overlap = w_start * (w_end / w_start) ** min(1.0, b / 0.8)
@@ -504,7 +610,8 @@ def main() -> int:
             pl.anneal(per, t0=t0 * (t1 / t0) ** a, t1=t0 * (t1 / t0) ** b, step0=max(0.5, step0 * (1 - a)))
             now = time.time()
             if now - last > 0.1 or k == CHUNKS - 1:
-                emit("frame", ops=outline_op + moves(board_now, pl.solution(), sides), replace=True, progress=round(0.9 * b, 3), score=score(pl.total()), note="Annealing")
+                emit("frame", ops=outline_op + moves(board_now, pl.solution(), sides), replace=True, progress=round(0.9 * b, 3), score=score(pl.total()),
+                     note=f"Annealing, {k + 1} of {CHUNKS}{left(0.9 * b)}")
                 last = now
         prob.w_overlap = w_end
         failed = pl.legalize()
@@ -515,6 +622,13 @@ def main() -> int:
              note=f"{', '.join(failed[:6])} did not fit: trying a {box[2] - box[0]:.1f} × {box[3] - box[1]:.1f} mm board")
     board = board_now
     final = pl.total()
+    if start_legal and not outline_op and final["cost"] >= start["cost"]:
+        # The layout it started from was legal and better: keep it, rather than rip up routing for a worse one.
+        emit("frame", ops=[], replace=True, progress=1.0, score=score(start), note="Kept the current layout")
+        emit("result", ops=[], summary=(f"Placement found nothing better than the current layout (cost {start['cost']:.0f}; the best it found was "
+                                        f"{final['cost']:.0f}, wire length {final['wirelength']:.0f} mm against {start['wirelength']:.0f}): nothing moved"),
+             score={**score(start), "kept": 1}, failed=[])
+        return 0
     mv = moves(board, pl.solution(), sides)
     emit("frame", ops=outline_op + mv, replace=True, progress=1.0, score=score(final), note="Legal" if not failed else f"Could not make {', '.join(failed)} legal")
     def blocked(r: str) -> str:
