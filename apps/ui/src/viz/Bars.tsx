@@ -70,6 +70,10 @@ export function StockBar({ v, thin }: { v: EvidenceView; thin?: boolean }) {
   );
 }
 
+// The strip gives each picture about 86 px: 6 dots and a count, or 12 ticks, fit on one row.
+const MAX_DOTS = 6;
+const MAX_TICKS = 12;
+
 /** The small picture under each result in the closed strip. */
 export function Mini({ v }: { v: EvidenceView }) {
   const t = v.table;
@@ -78,15 +82,20 @@ export function Mini({ v }: { v: EvidenceView }) {
   if (t && t.columns.includes('Status')) body = <StockBar v={v} thin />;
   else if (t && t.columns.includes('Result')) {
     const c = t.columns.indexOf('Result');
-    body = <span className="ticks">{t.rows.map((r, i) => <span key={i} className={`tick ${r[c] === 'pass' ? 'ok' : 'bad'}`} />)}</span>;
+    const ok = t.rows.filter((r) => r[c] === 'pass').length;
+    body = t.rows.length > MAX_TICKS
+      ? <span className="split"><span className="ok" style={{ width: `${(ok / t.rows.length) * 100}%` }} /><span className="bad" /></span>
+      : <span className="ticks">{t.rows.map((r, i) => <span key={i} className={`tick ${r[c] === 'pass' ? 'ok' : 'bad'}`} />)}</span>;
   } else {
     const m = Object.values(v.metrics).find((x) => x.limit !== undefined && x.unit);
     if (t && m) body = <Gauge m={m} />;
     else {
       const shown = v.items.filter((i) => i.severity !== 'info');
       body = shown.length ? (
-        <span className="dots">{shown.slice(0, 36).map((it, i) => <span key={i} className={`dot ${it.severity === 'error' ? 'bad' : 'warn'}`} />)}
-          {shown.length > 36 ? <span className="dim small">+{shown.length - 36}</span> : null}</span>
+        // One row only: errors first, then a count, so a long list never wraps onto the numbers above.
+        <span className="dots">{[...shown].sort((a, b) => (a.severity === 'error' ? 0 : 1) - (b.severity === 'error' ? 0 : 1)).slice(0, MAX_DOTS)
+          .map((it, i) => <span key={i} className={`dot ${it.severity === 'error' ? 'bad' : 'warn'}`} />)}
+          {shown.length > MAX_DOTS ? <span className="more">+{shown.length - MAX_DOTS}</span> : null}</span>
       ) : <span className="dots"><span className="dot none" /></span>;
     }
   }
