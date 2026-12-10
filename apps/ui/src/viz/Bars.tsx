@@ -84,7 +84,7 @@ export function Mini({ v }: { v: EvidenceView }) {
     const c = t.columns.indexOf('Result');
     const ok = t.rows.filter((r) => r[c] === 'pass').length;
     body = t.rows.length > MAX_TICKS
-      ? <span className="split"><span className="ok" style={{ width: `${(ok / t.rows.length) * 100}%` }} /><span className="bad" /></span>
+      ? <span className="passfail"><span className="ok" style={{ width: `${(ok / t.rows.length) * 100}%` }} /><span className="bad" /></span>
       : <span className="ticks">{t.rows.map((r, i) => <span key={i} className={`tick ${r[c] === 'pass' ? 'ok' : 'bad'}`} />)}</span>;
   } else {
     const m = Object.values(v.metrics).find((x) => x.limit !== undefined && x.unit);

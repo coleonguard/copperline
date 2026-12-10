@@ -21,7 +21,7 @@ describe('the small picture under a result', () => {
     const rows = Array.from({ length: 47 }, (_, i) => [`t${i}`, i < 39 ? 'pass' : 'fail']);
     const { container } = render(<Mini v={view(0, { table: { columns: ['Test', 'Result'], rows } })} />);
     expect(container.querySelectorAll('.tick').length).toBe(0);
-    const ok = container.querySelector('.split .ok') as HTMLElement;
+    const ok = container.querySelector('.passfail .ok') as HTMLElement;
     expect(ok.style.width).toBe(`${(39 / 47) * 100}%`);
   });
   it('keeps a tick per result when there are few', () => {

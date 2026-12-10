@@ -117,7 +117,7 @@ export function SchematicView({ board, selection, onSelect }: Props) {
   }, [svg]);
 
   return (
-    <div className="schematic" ref={host} aria-label="Schematic">
+    <div className="sch-view" ref={host} aria-label="Schematic">
       {svg ? <div className="sheet" dangerouslySetInnerHTML={{ __html: svg }} /> : <div className="placeholder dim">{error ? `Schematic unavailable: ${error}` : 'Exporting the schematic…'}</div>}
     </div>
   );
