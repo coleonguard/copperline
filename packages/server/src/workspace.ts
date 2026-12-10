@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'nod
 import { basename, isAbsolute, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { boardSummary, discoverBoards, slug, StoreError, type BoardRef, type BoardSummary, type ProjectRecord, type WorkspaceStore } from '@copperline/workspace';
-import { initProject } from './library.js';
+import { GITIGNORE, initProject } from './library.js';
 import { HttpError } from './handlers.js';
 
 const run = promisify(execFile);
@@ -92,8 +92,9 @@ export class Workspace {
     await git('init', '-q', '-b', 'main');
     const who = await git('config', 'user.name').then(() => [] as string[]).catch(() => ['-c', 'user.name=Copperline', '-c', 'user.email=studio@copperline.invalid']);
     writeFileSync(join(dir, 'README.md'), `# ${name}\n\n${o.description?.trim() ? `${o.description.trim()}\n\n` : ''}Boards are in \`boards/\`, one KiCad project each. Made with Copperline.\n`);
-    await git('add', '--', 'README.md');
-    await git(...who, 'commit', '-q', '-m', `New project ${name}`, '--', 'README.md');
+    writeFileSync(join(dir, '.gitignore'), GITIGNORE);
+    await git('add', '--', 'README.md', '.gitignore');
+    await git(...who, 'commit', '-q', '-m', `New project ${name}`, '--', 'README.md', '.gitignore');
     const rec = await this.guard(() => this.store.create({ name, owner: this.owner, source: { kind: 'local', dir }, ...(o.description ? { description: o.description } : {}) }));
     const board = await this.createBoard(rec.id, o.board ?? name, o.w_mm, o.h_mm);
     return { rec, board };

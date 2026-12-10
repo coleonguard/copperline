@@ -159,7 +159,7 @@ export function App() {
     <GoTo.Provider value={go}>
     <Tips>
     <div className="ui app">
-      <TopBar project={s.project} mode={s.mode} focus={s.focus} history={s.history} connected={s.connected} now_ms={now} onTakeOver={studio.takeOver} onHandBack={studio.handBack}
+      <TopBar project={s.project} place={s.place} mode={s.mode} focus={s.focus} history={s.history} connected={s.connected} now_ms={now} onTakeOver={studio.takeOver} onHandBack={studio.handBack}
         listening={s.listening} agentName={agentName} agents={s.agents} onConnect={() => setConnecting(!connecting)} follow={s.follow} onFollow={studio.setFollow}
         working={agentWorking} />
       {connecting ? <Connect agents={s.agents} onClose={() => setConnecting(false)} /> : null}

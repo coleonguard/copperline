@@ -75,4 +75,14 @@ describe('several boards in one repository', () => {
     await a.undo(person, moved.id);
     expect(a.board().footprints.map((f) => [f.ref, f.x_mm])).toEqual([['C1', 110]]);
   });
+
+  it("commit the board's footprint library table with the change that needed it", async () => {
+    const dir = repo();
+    const a = await Project.open(join(dir, 'boards/a'), () => 1_000, { exclude: ['inner'] });
+    // add_parts writes the table before the edit; a clone without it would lose the parts' libraries.
+    writeFileSync(join(dir, 'boards/a/fp-lib-table'), '(fp_lib_table\n\t(version 7)\n)\n');
+    await a.submit(person, [cap('C1', 110)], 'Add C1');
+    expect(git(dir, 'show', '--name-only', '--format=', 'HEAD').split('\n')).toContain('boards/a/fp-lib-table');
+    expect(git(dir, 'status', '--porcelain', '--', 'boards/a')).toBe('');
+  });
 });

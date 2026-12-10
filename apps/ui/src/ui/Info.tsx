@@ -21,10 +21,13 @@ export function Tips({ children }: { children: React.ReactNode }) {
     if (wait) timer.current = setTimeout(place, wait); else place();
   }, []);
   const hide = useCallback(() => { clearTimeout(timer.current); setTip(null); }, []);
+  // A press focuses what was pressed: that focus is not a request for its tip (it would cover a menu the press opened).
+  const pressed = useRef(false);
   return (
     <div style={{ display: 'contents' }}
-      onPointerOver={(e) => show(e.target as HTMLElement, 350)} onPointerOut={hide} onPointerDown={hide}
-      onFocus={(e) => show(e.target as HTMLElement, 0)} onBlur={hide}>
+      onPointerOver={(e) => show(e.target as HTMLElement, 350)} onPointerOut={hide}
+      onPointerDown={() => { hide(); pressed.current = true; setTimeout(() => { pressed.current = false; }, 0); }}
+      onFocus={(e) => { if (!pressed.current) show(e.target as HTMLElement, 0); }} onBlur={hide}>
       {children}
       {tip ? createPortal(
         <div role="tooltip" className={`tip${tip.below ? ' below' : ''}`} style={{ left: tip.x, top: tip.y }}>{tip.text}</div>, document.body) : null}

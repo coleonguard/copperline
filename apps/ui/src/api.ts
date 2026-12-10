@@ -1,7 +1,13 @@
 import { decl } from '@copperline/agent-api';
-import type { Board3dInfo, Anchor, Change, EvidenceView, FabExport, LayoutJob, Mode, ScreenContext, StreamEvent, StudioSnapshot, Thread } from './types';
+import { route, type Route } from './route';
+import type { Board3dInfo, Workspace, Anchor, Change, EvidenceView, FabExport, LayoutJob, Mode, ScreenContext, StreamEvent, StudioSnapshot, Thread } from './types';
 
 const KEY = 'copperline-token';
+
+/** The API prefix of the board on screen; /api on the dashboard (calls there name their board or none). */
+export function apiBase(r: Route = route()): string {
+  return r.page === 'board' ? `/api/p/${r.key}` : '/api';
+}
 
 /** The per-launch token: taken from ?token= on first load, then kept for this tab only and removed from the URL. */
 export function token(): string {
@@ -35,7 +41,8 @@ async function call<T>(path: string, body?: unknown): Promise<T> {
 export function act<T = unknown>(name: string, args: Record<string, unknown> = {}): Promise<T> {
   const d = decl(name);
   if (!d) throw new Error(`no capability ${name}`);
-  return call<T>(`/api/${d.kind === 'read' ? 'read' : 'do'}/${name}`, args);
+  // Workspace calls are the studio's own; board calls go to the board on screen.
+  return call<T>(`${d.scope === 'workspace' ? '/api' : apiBase()}/${d.kind === 'read' ? 'read' : 'do'}/${name}`, args);
 }
 
 export const api = {
@@ -62,12 +69,34 @@ export const api = {
   refreshStock: () => act<{ parts: number; missing: string[]; checked: string }>('refresh_stock'),
   reportView: (context: ScreenContext) => act('report_view', { context }),
   // Files, not capabilities: pictures and models the views draw.
-  schematic: () => call<string>('/api/schematic.svg'),
-  board3d: () => call<Board3dInfo>('/api/3d'),
+  schematic: () => call<string>(`${apiBase()}/schematic.svg`),
+  board3d: () => call<Board3dInfo>(`${apiBase()}/3d`),
   partModel: (url: string) => call<{ obj: string; mtl: string }>(url),
   /** A download URL carries the token, since a plain link cannot send headers. */
   download: (path: string) => `${path}?token=${encodeURIComponent(token())}`,
+  // Projects and boards (the dashboard).
+  workspace: () => act<Workspace>('list_projects'),
+  createProject: (a: { name: string; description?: string; board?: string }) => act<{ board: string }>('create_project', a),
+  createBoard: (project: string, name: string) => act<{ board: string }>('create_board', { project, name }),
+  addProject: (dir: string, name?: string) => act<{ project: { id: string } }>('add_project', { dir, ...(name ? { name } : {}) }),
+  updateProject: (project: string, patch: { name?: string; description?: string; pinned?: boolean }) => act('update_project', { project, ...patch }),
+  removeProject: (project: string) => act('remove_project', { project }),
+  thumb: (key: string) => `/api/p/${key}/thumb.svg?token=${encodeURIComponent(token())}`,
 };
+
+/** The dashboard's stream: a nudge whenever projects or board summaries change. Returns a stop function. */
+export function connectWorkspace(onChange: () => void): () => void {
+  let ws: WebSocket | undefined;
+  let stopped = false;
+  const open = (): void => {
+    const proto = window.location.protocol === 'https:' ? 'wss' : 'ws';
+    ws = new WebSocket(`${proto}://${window.location.host}/api/events?workspace=1&token=${encodeURIComponent(token())}`);
+    ws.onmessage = () => onChange();
+    ws.onclose = () => { if (!stopped) setTimeout(open, 4000); };
+  };
+  open();
+  return () => { stopped = true; ws?.close(); };
+}
 
 /** Event stream with reconnects. Returns a stop function. */
 export function connect(onEvent: (e: StreamEvent) => void, onStatus: (connected: boolean) => void): () => void {
@@ -76,7 +105,8 @@ export function connect(onEvent: (e: StreamEvent) => void, onStatus: (connected:
   let delay = 500;
   const open = (): void => {
     const proto = window.location.protocol === 'https:' ? 'wss' : 'ws';
-    ws = new WebSocket(`${proto}://${window.location.host}/api/events?token=${encodeURIComponent(token())}`);
+    const r = route();
+    ws = new WebSocket(`${proto}://${window.location.host}/api/events?token=${encodeURIComponent(token())}${r.page === 'board' ? `&board=${encodeURIComponent(r.key)}` : ''}`);
     ws.onopen = () => { delay = 500; onStatus(true); };
     ws.onmessage = (m) => onEvent(JSON.parse(String(m.data)) as StreamEvent);
     ws.onclose = () => {

@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { decl, type Decl, type Permission } from '@copperline/agent-api';
 import type { CheckAdapter } from '@copperline/checks';
 import type { Author, Project } from '@copperline/engine';
-import { boardSvg, cachedBoard, boardSummary, openStore, type WorkspaceStore } from '@copperline/workspace';
+import { boardSvg, cachedBoard, boardSummary, openStore, type ProjectRecord, type WorkspaceStore } from '@copperline/workspace';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { z } from 'zod';
 import { bearer, localHost, newToken, same } from './auth.js';
@@ -108,7 +108,10 @@ export async function startServer(opts: ServerOptions): Promise<Running> {
   // The dashboard's live stream: projects and board summaries changed.
   const workspaceClients = new Set<WebSocket>();
   let wsTimer: NodeJS.Timeout | undefined;
+  // The latest record of each project, so open boards show renames without a lookup per call.
+  const latest = new Map<string, ProjectRecord>();
   const workspaceChanged = (key?: string): void => {
+    void workspace.store.list(workspace.owner).then((rs) => { latest.clear(); for (const r of rs) latest.set(r.id, r); }).catch(() => undefined);
     clearTimeout(wsTimer);
     wsTimer = setTimeout(() => { const m = JSON.stringify({ type: 'workspace', ...(key ? { board: key } : {}) }); for (const c of workspaceClients) c.send(m); }, 250);
   };
@@ -121,18 +124,17 @@ export async function startServer(opts: ServerOptions): Promise<Running> {
     const have = hosts.get(loc.key);
     if (have) { hosts.delete(loc.key); hosts.set(loc.key, have); return have; }
     const apiBase = `/api/p/${loc.key}`;
-    let place = placeOf(loc);
+    // Worked out when asked: boards made, and names changed, after this one opened are included.
+    const place = (): BoardPlace => placeOf({ ...loc, rec: latest.get(loc.rec.id) ?? loc.rec });
     const opening = openBoardHost({
       dir: loc.boardDir, exclude: loc.ref.exclude, home, sessions, token, version: STUDIO_VERSION, apiBase,
       ...(opts.checks ? { checks: opts.checks } : {}), ...(opts.runOnStart !== undefined ? { runOnStart: opts.runOnStart } : {}),
       pageUrl: () => `${url}/p/${loc.key}`, setup: (t, name) => setupLines(url, t, name),
-      place: () => place, onBoard: () => workspaceChanged(loc.key),
+      place, onBoard: () => workspaceChanged(loc.key),
     });
     hosts.set(loc.key, opening);
     opening.catch(() => hosts.delete(loc.key));
     const host = await opening;
-    // The project's board list can grow (create_board); keep the place current when the dashboard hears of it.
-    void workspace.record(loc.rec.id).then((rec) => { place = placeOf({ ...loc, rec }); }).catch(() => undefined);
     // Close the least recently used idle boards beyond the limit.
     const max = opts.maxOpen ?? 8;
     for (const [k, p] of [...hosts]) {
@@ -241,6 +243,7 @@ export async function startServer(opts: ServerOptions): Promise<Running> {
         const rec = await workspace.guard(() => workspace.store.update(workspace.owner, String(args.project), {
           ...(typeof args.name === 'string' ? { name: args.name } : {}), ...(typeof args.description === 'string' ? { description: args.description } : {}),
           ...(typeof args.pinned === 'boolean' ? { pinned: args.pinned } : {}) }));
+        latest.set(rec.id, rec);
         workspaceChanged();
         return { project: rec };
       }

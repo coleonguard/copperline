@@ -22,8 +22,22 @@ export interface Trying { agent: string; ops: import('./types').Op[]; at_ms: num
 export type StreamEvent = EngineEvent | { type: 'evidence'; evidence: EvidenceView } | { type: 'listening'; listening: boolean } | { type: 'presence'; agents: Presence[] }
   | { type: 'tool'; call: ToolCall } | { type: 'trying'; agent: string; ops: import('./types').Op[]; at_ms: number } | { type: 'layout'; job: LayoutJob };
 export type Selection = { kind: 'part'; ref: string } | { kind: 'net'; name: string } | { kind: 'track'; uuid: string } | null;
+/** Where a board sits: its project and the project's boards (for the breadcrumb and the switcher). */
+export interface BoardPlace { project: { id: string; name: string }; board: { id: string; name: string; path: string }; boards: { id: string; name: string }[] }
+export interface BoardSummary {
+  parts: number; nets: number; tracks: number; vias: number; copper_layers: number; w_mm?: number; h_mm?: number;
+  last_change?: { summary: string; author: string; at_ms: number }; error?: string;
+}
+export interface WorkspaceBoard { id: string; name: string; path: string; key: string; open: boolean; summary: BoardSummary; opened_ms?: number; checks?: Record<string, string> }
+export interface WorkspaceProject {
+  id: string; name: string; description?: string; dir: string; created_ms: number; updated_ms: number; opened_ms?: number; pinned?: boolean;
+  missing?: boolean; boards: WorkspaceBoard[];
+}
+export interface Workspace { projects: WorkspaceProject[]; you: string | null; person: string | null; projects_root: string; store: string }
+
 export interface StudioSnapshot {
   project: { name: string; dir: string };
+  workspace?: BoardPlace;
   mode: Mode;
   board: Board;
   history: Change[];

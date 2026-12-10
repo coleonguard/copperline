@@ -32,6 +32,7 @@ describe('a studio with projects', () => {
     const dir = made.body.project.dir as string;
     expect(existsSync(join(dir, 'boards/main/main.kicad_pcb'))).toBe(true);
     expect(execFileSync('git', ['status', '--porcelain'], { cwd: dir, encoding: 'utf8' })).toBe('');
+    expect(execFileSync('git', ['ls-files'], { cwd: dir, encoding: 'utf8' })).toMatch(/^\.gitignore$/m);
     expect(execFileSync('git', ['log', '--format=%s'], { cwd: dir, encoding: 'utf8' }).trim().split('\n')).toEqual(['New board main', 'New project Power Meter']);
 
     // It is now the person's board: calls without a board go to it.
@@ -46,6 +47,11 @@ describe('a studio with projects', () => {
     await post('/api/do/create_project', { name: 'Kit', board: 'sensor' }, s.token);
     const disp = await post('/api/do/create_board', { project: 'kit', name: 'Display', w_mm: 30, h_mm: 20 }, s.token);
     expect(disp.body).toMatchObject({ board: 'kit/display', summary: { w_mm: 30, h_mm: 20 } });
+
+    // A board opened before its sibling was made still lists it (the board switcher), and a rename shows.
+    expect((await post('/api/p/kit/sensor/read/whoami', {}, s.token)).body.board.boards.map((b: { id: string }) => b.id).sort()).toEqual(['display', 'sensor']);
+    await post('/api/do/update_project', { project: 'kit', name: 'Sensor kit' }, s.token);
+    expect((await post('/api/p/kit/sensor/read/whoami', {}, s.token)).body.board.project.name).toBe('Sensor kit');
 
     // By path.
     // Which board answered: its file's name.

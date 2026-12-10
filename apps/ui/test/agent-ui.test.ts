@@ -60,9 +60,10 @@ describe('the UI has no private way into the studio', () => {
 
   it('reaches capabilities only by their declared names', () => {
     const api = readFileSync(join(HERE, '../src/api.ts'), 'utf8');
-    const routes = [...api.matchAll(/call<[^>]*>\('(\/api\/[^']+)'/g)].map((m) => m[1]);
+    // Fixed paths, and paths under the board on screen.
+    const routes = [...api.matchAll(/call<[^>]*>\((?:'\/api(\/[^']+)'|`\$\{apiBase\(\)\}(\/[^`]+)`)/g)].map((m) => m[1] ?? m[2]);
     // Files the views draw, not capabilities.
-    expect(routes.sort()).toEqual(['/api/3d', '/api/schematic.svg']);
+    expect(routes.sort()).toEqual(['/3d', '/schematic.svg']);
   });
 });
 

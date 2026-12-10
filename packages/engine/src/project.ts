@@ -405,7 +405,9 @@ export class Project {
     const trailers = [`Copperline-Change: ${change.id}`];
     if (change.author.kind === 'agent') trailers.push(AGENT_TRAILER(change.author.name));
     try {
-      applied.commit = await commit(this.dir, [this.pcbFile, ...sch.map((w) => w.file), HISTORY_FILE], `${change.summary}\n\n${trailers.join('\n')}`);
+      // The footprint library table goes with the change that added parts from a new library (add_parts writes it).
+      const libs = existsSync(join(this.dir, LIB_TABLE)) ? [LIB_TABLE] : [];
+      applied.commit = await commit(this.dir, [this.pcbFile, ...sch.map((w) => w.file), HISTORY_FILE, ...libs], `${change.summary}\n\n${trailers.join('\n')}`);
     } catch (e) {
       // Put everything back so the failed edit does not turn into an "outside" edit.
       writeFileSync(join(this.dir, this.pcbFile), oldText);
@@ -423,6 +425,8 @@ export class Project {
     return applied;
   }
 }
+
+const LIB_TABLE = 'fp-lib-table';
 
 /** Unstage files after a failed commit, and drop history.jsonl again if it was never committed. */
 async function restoreIndex(dir: string, files: string[]): Promise<void> {

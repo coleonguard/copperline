@@ -24,6 +24,19 @@ describe('hover info', () => {
   });
 });
 
+describe('hover info after a click', () => {
+  it('does not come back when a press focuses the button (it would cover what the press opened)', async () => {
+    render(<Tips><button data-tip="Other boards">main</button></Tips>);
+    const b = screen.getByRole('button', { name: 'main' });
+    act(() => { fireEvent.pointerDown(b); fireEvent.focus(b); });
+    expect(screen.queryByRole('tooltip')).toBeNull();
+    // Keyboard focus later still shows it.
+    await act(async () => { fireEvent.blur(b); await new Promise((r) => setTimeout(r, 0)); });
+    act(() => { fireEvent.focus(b); });
+    expect(screen.getByRole('tooltip').textContent).toBe('Other boards');
+  });
+});
+
 describe('toggles replace native checkboxes', () => {
   it('is a themed switch with its state and help', () => {
     const onChange = vi.fn();

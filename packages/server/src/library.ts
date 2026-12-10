@@ -157,6 +157,9 @@ export const DEFAULT_RULES = {
  * A new, empty project: a board with only an outline, design rules (another project's, or KiCad's defaults) and a git
  * repository with one commit. Refuses a folder that already holds a board.
  */
+/** What a Copperline repository leaves out: caches it rebuilds, KiCad's per-person view settings, exported packages. */
+export const GITIGNORE = '# Made by Copperline\n.copperline-cache/\n*.kicad_prl\ncopperline/out/\n*-backups/\n*.lck\n';
+
 export async function initProject(dir: string, opts: { name?: string; w_mm?: number; h_mm?: number; rules?: Record<string, unknown>; board?: string } = {}): Promise<string> {
   if (existsSync(dir) && readdirSync(dir).some((f) => f.endsWith('.kicad_pcb'))) throw new Error(`${dir} already has a board`);
   const name = (opts.name ?? dir.split('/').filter(Boolean).pop() ?? 'board').replace(/[^\w.-]+/g, '-');
@@ -168,7 +171,11 @@ export async function initProject(dir: string, opts: { name?: string; w_mm?: num
   writeFileSync(join(dir, `${name}.kicad_pro`), JSON.stringify(pro, null, 2) + '\n');
   const git = (...a: string[]) => run('git', a, { cwd: dir });
   // A board inside a project's repository (boards/<name>/) joins it; anywhere else it starts its own.
-  if (!(await git('rev-parse', '--is-inside-work-tree').then((r) => r.stdout.trim() === 'true').catch(() => false))) await git('init', '-q', '-b', 'main');
+  const fresh = !(await git('rev-parse', '--is-inside-work-tree').then((r) => r.stdout.trim() === 'true').catch(() => false));
+  if (fresh) {
+    await git('init', '-q', '-b', 'main');
+    if (!existsSync(join(dir, '.gitignore'))) writeFileSync(join(dir, '.gitignore'), GITIGNORE);
+  }
   // Commit as the person if git knows them; otherwise as Copperline, so the studio can start.
   const who = await git('config', 'user.name').then(() => [] as string[]).catch(() => ['-c', 'user.name=Copperline', '-c', 'user.email=studio@copperline.invalid']);
   const board = readBoard(readFileSync(pcb, 'utf8'));
@@ -176,7 +183,8 @@ export async function initProject(dir: string, opts: { name?: string; w_mm?: num
   // A board from a netlist gets its schematic drawn, as the studio draws one when parts are added.
   const sch = schematicWrites(dir, `${name}.kicad_pcb`, board);
   for (const w of sch) writeFileSync(join(dir, w.file), w.text);
-  const files = [`${name}.kicad_pcb`, `${name}.kicad_pro`, ...(existsSync(join(dir, 'fp-lib-table')) ? ['fp-lib-table'] : []), ...sch.map((w) => w.file)];
+  const files = [`${name}.kicad_pcb`, `${name}.kicad_pro`, ...(existsSync(join(dir, 'fp-lib-table')) ? ['fp-lib-table'] : []), ...sch.map((w) => w.file),
+    ...(fresh && existsSync(join(dir, '.gitignore')) ? ['.gitignore'] : [])];
   await git('add', '--', ...files);
   // Only the new board's files: anything else staged in the repository stays as it was.
   await git(...who, 'commit', '-q', '-m', `New board ${name}`, '--', ...files);
