@@ -16,6 +16,10 @@ so history is ordinary git.
   step through copper layers, `0` shows all. Changes animate in: parts glide, new tracks draw in.
 - Shows the schematic (exported by `kicad-cli`, recoloured to the theme) on its own or split with the
   layout. Clicking a part in either view selects it in both.
+- A board built in the studio (from a netlist, or part by part) gets a schematic drawn from it: a box per
+  part, a pin per pad, a label naming each pin's net, a no-connect flag on open pins. It is redrawn in the
+  same commit whenever parts or nets change, so KiCad ERC runs and DRC compares board and schematic. A
+  schematic someone wrote is never replaced.
 - Runs checks and keeps their evidence: KiCad ERC and DRC, SPICE benches, a sleep-power model and a
   JLCPCB stock check. Evidence is keyed by a hash of its inputs, so a changed board shows every
   affected result as **unknown** until it re-runs. Unknown is never shown as pass.

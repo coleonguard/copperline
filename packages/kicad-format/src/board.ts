@@ -19,6 +19,8 @@ export interface Footprint {
   ref_text?: RefText;
   /** The footprint's printed strokes (outline, polarity marks), in board coordinates. Text is not included. */
   silk?: SilkStroke[];
+  /** KiCad's footprint attributes (smd, through_hole, exclude_from_bom, dnp, ...), when any are set. */
+  attrs?: string[];
 }
 export interface SilkStroke { a: Pt; b: Pt; width_mm: number; layer: string }
 export interface RefText { x_mm: number; y_mm: number; rot_deg: number; layer: string; size_mm: number; hidden: boolean }
@@ -194,6 +196,7 @@ function readFootprint(fp: SList): Footprint {
   return {
     uuid: arg(fp, 'uuid') ?? '', ref: props['Reference'] ?? '', value: props['Value'] ?? '',
     ...(fp.items[1]?.kind === 'atom' && atomValue(fp.items[1]) ? { lib: atomValue(fp.items[1]) } : {}),
+    ...(child(fp, 'attr') ? { attrs: child(fp, 'attr')!.items.slice(1).map((i) => atomValue(i)) } : {}),
     layer: (arg(fp, 'layer') as 'F.Cu' | 'B.Cu') ?? 'F.Cu', x_mm: fx, y_mm: fy, rot_deg: frot, locked, courtyard, pads, ...(ref_text ? { ref_text } : {}),
     ...(silk.length ? { silk } : {}),
   };

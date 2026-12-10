@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { EditError, readBoard, type Board } from '@copperline/kicad-format';
 import { Emitter } from './events.js';
@@ -7,6 +7,7 @@ import { changeCommits, commit, dirtyDesignFiles, headCommit } from './git.js';
 import { HISTORY_FILE, readHistory, writeHistory } from './history.js';
 import { applyOps } from './ops.js';
 import { decide } from './policy.js';
+import { schematicWrites } from './schematic.js';
 import { Queue } from './queue.js';
 import { watchDesignFiles } from './watcher.js';
 import { type Activity, type ActionInput, type Anchor, checkActions, mentionsIn, type Message, type PinPlace, readThreads, type ScreenContext, type Thread, writeThreads } from './threads.js';
@@ -384,7 +385,12 @@ export class Project {
     }
     const oldText = this.readPcb();
     const oldChanges = this.changes.map((c) => ({ ...c }));
+    const board = readBoard(text);
+    // A drawn schematic follows the board's parts and nets, in the same commit.
+    const sch = schematicWrites(this.dir, this.pcbFile, board);
+    const schBefore = sch.map(({ file }) => ({ file, text: existsSync(join(this.dir, file)) ? readFileSync(join(this.dir, file), 'utf8') : undefined }));
     writeFileSync(join(this.dir, this.pcbFile), text);
+    for (const w of sch) writeFileSync(join(this.dir, w.file), w.text);
     const applied: Change = { ...change, state: 'applied' };
     const i = this.changes.findIndex((c) => c.id === change.id);
     if (i >= 0) this.changes[i] = applied; else this.changes.push(applied);
@@ -392,17 +398,18 @@ export class Project {
     const trailers = [`Copperline-Change: ${change.id}`];
     if (change.author.kind === 'agent') trailers.push(AGENT_TRAILER(change.author.name));
     try {
-      applied.commit = await commit(this.dir, [this.pcbFile, HISTORY_FILE], `${change.summary}\n\n${trailers.join('\n')}`);
+      applied.commit = await commit(this.dir, [this.pcbFile, ...sch.map((w) => w.file), HISTORY_FILE], `${change.summary}\n\n${trailers.join('\n')}`);
     } catch (e) {
       // Put everything back so the failed edit does not turn into an "outside" edit.
       writeFileSync(join(this.dir, this.pcbFile), oldText);
+      for (const b of schBefore) b.text === undefined ? rmSync(join(this.dir, b.file), { force: true }) : writeFileSync(join(this.dir, b.file), b.text);
       this.changes = oldChanges;
       writeHistory(this.dir, this.changes);
-      await restoreIndex(this.dir, [this.pcbFile, HISTORY_FILE]);
+      await restoreIndex(this.dir, [this.pcbFile, ...sch.map((w) => w.file), HISTORY_FILE]);
       throw new Error(`git commit failed: ${errorText(e)}`);
     }
     this.knownHead = applied.commit;
-    this.currentBoard = readBoard(text);
+    this.currentBoard = board;
     this.events.emit({ type: 'change', change: applied });
     this.events.emit({ type: 'board', board: this.currentBoard });
     this.noteChange(applied);

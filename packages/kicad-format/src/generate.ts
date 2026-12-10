@@ -63,7 +63,8 @@ export function embedFootprint(p: GenPart, x_mm: number, y_mm: number): string {
   }
   for (const [i, pad] of children(root, 'pad').entries()) {
     const num = atomValue(pad.items[1]!);
-    const net = p.pins[num];
+    // A pad the netlist leaves open gets the net KiCad gives an unconnected pin, so board and schematic agree.
+    const net = p.pins[num] || (num ? `unconnected-(${p.ref}-Pad${num})` : '');
     const extra = `${net ? ` (net ${quote(net)})` : ''} (uuid ${quote(uid(p.ref, 'pad', num, String(i)))})`;
     splices.push({ start: pad.end - 1, end: pad.end - 1, text: extra });
   }

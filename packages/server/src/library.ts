@@ -8,7 +8,7 @@ import { homedir } from 'node:os';
 import { join, relative } from 'node:path';
 import { promisify } from 'node:util';
 import { addParts, blankBoard, generateBoard, ORIGIN, parse, readBoard, type Board, type GenPart } from '@copperline/kicad-format';
-import type { Op } from '@copperline/engine';
+import { schematicWrites, type Op } from '@copperline/engine';
 
 const run = promisify(execFile);
 
@@ -172,7 +172,10 @@ export async function initProject(dir: string, opts: { name?: string; w_mm?: num
   const who = await git('config', 'user.name').then(() => [] as string[]).catch(() => ['-c', 'user.name=Copperline', '-c', 'user.email=studio@copperline.invalid']);
   const board = readBoard(readFileSync(pcb, 'utf8'));
   ensureLibTable(dir, board.footprints.map((f) => f.lib ?? ''));
-  await git('add', '--', `${name}.kicad_pcb`, `${name}.kicad_pro`, ...(existsSync(join(dir, 'fp-lib-table')) ? ['fp-lib-table'] : []));
+  // A board from a netlist gets its schematic drawn, as the studio draws one when parts are added.
+  const sch = schematicWrites(dir, `${name}.kicad_pcb`, board);
+  for (const w of sch) writeFileSync(join(dir, w.file), w.text);
+  await git('add', '--', `${name}.kicad_pcb`, `${name}.kicad_pro`, ...(existsSync(join(dir, 'fp-lib-table')) ? ['fp-lib-table'] : []), ...sch.map((w) => w.file));
   await git(...who, 'commit', '-q', '-m', `New board ${name}`);
   return pcb;
 }

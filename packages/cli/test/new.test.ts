@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -30,6 +31,9 @@ describe('copperline new', () => {
     expect(b.footprints.map((f) => f.ref).sort()).toEqual(['C1', 'U1']);
     expect(existsSync(join(out, 'LDO-1.kicad_pro'))).toBe(true);
     expect(o.text()).toMatch(/2 parts/);
+    // Its schematic is drawn from the board, and committed with it.
+    expect(readFileSync(join(out, 'LDO-1.kicad_sch'), 'utf8')).toMatch(/\(lib_id "copperline:U1"\)/);
+    expect(execFileSync('git', ['show', '--name-only', '--format=', 'HEAD'], { cwd: out, encoding: 'utf8' })).toMatch(/LDO-1\.kicad_sch/);
   });
 
   it('copies footprints from a library outside the project into it, and names it in fp-lib-table', async () => {

@@ -19,7 +19,7 @@ describe('a new board from a netlist', () => {
     const u1 = b.footprints.find((f) => f.ref === 'U1')!;
     expect(u1.value).toBe('LDO');
     expect(u1.pads.find((p) => p.number === '5')!.net).toBe('VOUT');
-    expect(u1.pads.find((p) => p.number === '4')!.net ?? '').toBe('');
+    expect(u1.pads.find((p) => p.number === '4')!.net).toBe('unconnected-(U1-Pad4)'); // as KiCad names an open pin's net
     const xs = b.outline.flatMap((s) => [s.a[0], s.b[0]]);
     const ys = b.outline.flatMap((s) => [s.a[1], s.b[1]]);
     const box = (f: (typeof b.footprints)[number]) => [Math.min(...f.courtyard.map((p) => p[0])), Math.min(...f.courtyard.map((p) => p[1])), Math.max(...f.courtyard.map((p) => p[0])), Math.max(...f.courtyard.map((p) => p[1]))];
