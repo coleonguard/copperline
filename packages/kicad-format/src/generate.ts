@@ -5,7 +5,7 @@
  */
 import { createHash } from 'node:crypto';
 import { readBoard } from './board.js';
-import { fmt } from './edit.js';
+import { EditError, fmt, moveFootprint } from './edit.js';
 import { atomValue, child, children, head, parse, quote, type SList } from './sexpr.js';
 
 export interface GenPart {
@@ -19,7 +19,7 @@ export interface GenPart {
   pins: Record<string, string>;
 }
 export interface GenInput { name: string; parts: GenPart[]; w_mm?: number; h_mm?: number }
-export interface GenResult { text: string; w_mm: number; h_mm: number }
+export interface GenResult { text: string; w_mm: number; h_mm: number; /** Where each part went (its origin). */ positions: Record<string, [number, number]> }
 
 export const ORIGIN: [number, number] = [100, 100];
 const GAP_MM = 1.0;
@@ -150,8 +150,38 @@ export function generateBoard(input: GenInput): GenResult {
   if (input.h_mm && used > input.h_mm) ({ pos, used } = place((w = Math.ceil(w * used / input.h_mm))));
   h = Math.max(h, Math.ceil(used));
   const [ox, oy] = ORIGIN;
-  const outline = `\t(gr_rect\n\t\t(start ${fmt(ox)} ${fmt(oy)})\n\t\t(end ${fmt(ox + w)} ${fmt(oy + h)})\n\t\t(stroke\n\t\t\t(width 0.05)\n\t\t\t(type default)\n\t\t)\n\t\t(fill no)\n\t\t(layer "Edge.Cuts")\n\t\t(uuid ${quote(uid(input.name, 'outline'))})\n\t)`;
+  const outline = outlineRect(ox, oy, ox + w, oy + h, uid(input.name, 'outline'));
   // In reference order, so the same netlist gives the same file whatever order it lists its parts in.
   const fps = [...input.parts].sort((a, b) => a.ref.localeCompare(b.ref, 'en', { numeric: true })).map((p) => embedFootprint(p, ...pos.get(p.ref)!));
-  return { text: [HEADER(input.name), ...fps, outline, ')', ''].join('\n'), w_mm: w, h_mm: h };
+  return { text: [HEADER(input.name), ...fps, outline, ')', ''].join('\n'), w_mm: w, h_mm: h, positions: Object.fromEntries([...pos].map(([r, [x, y]]) => [r, [Number(fmt(x)), Number(fmt(y))]])) };
+}
+
+const outlineRect = (x0: number, y0: number, x1: number, y1: number, id: string): string =>
+  `\t(gr_rect\n\t\t(start ${fmt(x0)} ${fmt(y0)})\n\t\t(end ${fmt(x1)} ${fmt(y1)})\n\t\t(stroke\n\t\t\t(width 0.05)\n\t\t\t(type default)\n\t\t)\n\t\t(fill no)\n\t\t(layer "Edge.Cuts")\n\t\t(uuid ${quote(id)})\n\t)`;
+
+/** A board with nothing on it but a rectangular outline at ORIGIN: where a design described in words starts. */
+export function blankBoard(name: string, w_mm: number, h_mm: number): string {
+  return [HEADER(name), outlineRect(ORIGIN[0], ORIGIN[1], ORIGIN[0] + w_mm, ORIGIN[1] + h_mm, uid(name, 'outline')), ')', ''].join('\n');
+}
+
+/** Put library parts on a board, each at its place. A reference already on the board is refused. */
+export function addParts(text: string, items: { part: GenPart; x_mm: number; y_mm: number; rot_deg: number }[]): string {
+  const have = new Set(readBoard(text).footprints.map((f) => f.ref));
+  for (const it of items) if (have.has(it.part.ref)) throw new EditError('conflict', `${it.part.ref} is already on the board`);
+  const root = parse(text);
+  const at = root.items.filter((x): x is SList => x.kind === 'list').pop()!.end;
+  let out = apply(text, [{ start: at, end: at, text: items.map((it) => '\n' + embedFootprint(it.part, it.x_mm, it.y_mm)).join('') }]);
+  for (const it of items) if (it.rot_deg) out = moveFootprint(out, it.part.ref, it.x_mm, it.y_mm, it.rot_deg);
+  return out;
+}
+
+/** Replace the board outline (every Edge.Cuts drawing) with one rectangle. */
+export function setOutline(text: string, x0_mm: number, y0_mm: number, x1_mm: number, y1_mm: number): string {
+  if (!(x1_mm > x0_mm && y1_mm > y0_mm)) throw new EditError('bad_shape', 'the outline needs x1 > x0 and y1 > y0');
+  const root = parse(text);
+  const old = root.items.filter((x): x is SList => x.kind === 'list' && /^gr_/.test(head(x) ?? '') && atomValue(child(x, 'layer')?.items[1] ?? { kind: 'atom', value: '', start: 0, end: 0 } as never) === 'Edge.Cuts');
+  const splices: Splice[] = old.map((n) => drop(text, n));
+  const at = root.items.filter((x): x is SList => x.kind === 'list').pop()!.end;
+  splices.push({ start: at, end: at, text: '\n' + outlineRect(x0_mm, y0_mm, x1_mm, y1_mm, uid('outline', String(x0_mm), String(y0_mm), String(x1_mm), String(y1_mm))) });
+  return apply(text, splices);
 }

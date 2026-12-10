@@ -4,7 +4,7 @@ import { readBoard, rotate, type Mark, type Track, type Via } from './board.js';
 import { arg, atomValue, child, children, head, parse, quote, type SList } from './sexpr.js';
 
 export class EditError extends Error {
-  constructor(public readonly code: 'not_found' | 'bad_layer' | 'bad_net', message: string) {
+  constructor(public readonly code: 'not_found' | 'bad_layer' | 'bad_net' | 'conflict' | 'bad_shape', message: string) {
     super(message);
     this.name = 'EditError';
   }

@@ -20,11 +20,37 @@ function scopeOf(sel: Selection): { label: string; refs?: string[]; nets?: strin
   return { label: 'Whole board' };
 }
 
-interface Props { selection: Selection; running: LayoutJob | null; onRun: (kind: Kind, args: Record<string, unknown>) => void; onStop: (id: string) => void }
+/** A file's text (FileReader works everywhere File.text() might not). */
+const readText = (f: Blob): Promise<string> => new Promise((ok, fail) => {
+  const r = new FileReader();
+  r.onload = () => ok(String(r.result));
+  r.onerror = () => fail(r.error ?? new Error('could not read the file'));
+  r.readAsText(f);
+});
+
+type PartSpec = { ref: string; footprint: string; value?: string; pins: Record<string, string> };
+
+/** A netlist file as add_parts takes it: {parts: {REF: {footprint, value, pins}}} (as `copperline new` reads) or {parts: [{ref, ...}]}. */
+export function netlistParts(n: unknown): PartSpec[] {
+  const parts = (n as { parts?: unknown } | null)?.parts;
+  const one = (ref: string, p: Record<string, unknown>): PartSpec => ({ ref, footprint: String(p.footprint ?? ''), ...(p.value ? { value: String(p.value) } : {}),
+    pins: Object.fromEntries(Object.entries((p.pins ?? {}) as Record<string, unknown>).map(([k, v]) => [String(k), String(v)])) });
+  if (Array.isArray(parts)) return parts.map((p: Record<string, unknown>) => one(String(p.ref), p));
+  if (parts && typeof parts === 'object') return Object.entries(parts as Record<string, Record<string, unknown>>).filter(([, p]) => p.footprint && !p.dnp).map(([r, p]) => one(r, p));
+  throw new Error('a netlist needs "parts": {REF: {footprint, value, pins}}');
+}
+
+interface Props {
+  selection: Selection; running: LayoutJob | null; onRun: (kind: Kind, args: Record<string, unknown>) => void; onStop: (id: string) => void;
+  /** Building the board itself: add_parts and set_outline. */
+  onBuild?: (action: 'add_parts' | 'set_outline', args: Record<string, unknown>) => void;
+  onError?: (message: string) => void;
+}
 
 /** The layout jobs, on the board's toolbar. Each ends as a proposal; while one runs this is its Stop button. */
-export function RunMenu({ selection, running, onRun, onStop }: Props) {
+export function RunMenu({ selection, running, onRun, onStop, onBuild, onError }: Props) {
   const [open, setOpen] = useState(false);
+  const [outline, setOutline] = useState<{ w: string; h: string } | null>(null);
   const root = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
@@ -58,6 +84,33 @@ export function RunMenu({ selection, running, onRun, onStop }: Props) {
             {items.map((it) => (
               <button key={it.id} role="menuitem" className="run-item" data-tip={it.help} onClick={() => { setOpen(false); onRun(it.kind, args(it)); }}>{it.label}</button>
             ))}
+            {onBuild ? (
+              <>
+                <div className="run-sep" />
+                <label role="menuitem" className="run-item" data-tip="Put parts on the board from a netlist file: {&quot;parts&quot;: {&quot;C1&quot;: {&quot;footprint&quot;: &quot;Lib:Name&quot;, &quot;value&quot;: &quot;1u&quot;, &quot;pins&quot;: {&quot;1&quot;: &quot;VIN&quot;}}}}. Then Place.">
+                  Add parts…
+                  <input type="file" accept=".json,application/json" aria-label="Add parts from a netlist" className="hidden-file"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      e.target.value = '';
+                      if (!f) return;
+                      setOpen(false);
+                      void readText(f).then((t) => onBuild('add_parts', { parts: netlistParts(JSON.parse(t)) })).catch((err: unknown) => onError?.(`${f.name}: ${(err as Error).message}`));
+                    }} />
+                </label>
+                {outline ? (
+                  <form className="run-form" onSubmit={(e) => { e.preventDefault(); const w = Number(outline.w), h = Number(outline.h); if (w > 0 && h > 0) { setOpen(false); setOutline(null); onBuild('set_outline', { w_mm: w, h_mm: h }); } }}>
+                    <input aria-label="Width mm" inputMode="decimal" value={outline.w} onChange={(e) => setOutline({ ...outline, w: e.target.value })} placeholder="W" />
+                    <span className="dim">×</span>
+                    <input aria-label="Height mm" inputMode="decimal" value={outline.h} onChange={(e) => setOutline({ ...outline, h: e.target.value })} placeholder="H" />
+                    <span className="dim">mm</span>
+                    <button className="tb solid" type="submit">Set outline</button>
+                  </form>
+                ) : (
+                  <button role="menuitem" className="run-item" data-tip="Make the board outline a rectangle of the size you give, keeping its top-left corner." onClick={() => setOutline({ w: '', h: '' })}>Outline…</button>
+                )}
+              </>
+            ) : null}
           </motion.div>
         ) : null}
       </AnimatePresence>

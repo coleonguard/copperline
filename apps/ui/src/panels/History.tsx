@@ -14,6 +14,8 @@ interface Props {
   board?: Board | null;
   now_ms: number;
   onAccept: (id: string) => void;
+  /** Take back an applied change (a new commit; later changes stay). */
+  onUndo?: (id: string) => void;
   onReject: (id: string) => void;
   onDiff: (id: string) => void;
   onAdopt: () => void;
@@ -30,7 +32,7 @@ interface Props {
 }
 const ease = [0.2, 0.8, 0.2, 1] as const;
 
-export function History({ history, outside, board = null, now_ms, onAccept, onReject, onDiff, onAdopt, threads = [], listening = false, onMessage, onOpenThread, onAct, agentName, tools = [], agents = [], layout = [] }: Props) {
+export function History({ history, outside, board = null, now_ms, onUndo, onAccept, onReject, onDiff, onAdopt, threads = [], listening = false, onMessage, onOpenThread, onAct, agentName, tools = [], agents = [], layout = [] }: Props) {
   // Choices offered in a thread are answered there, with its buttons.
   const pending = history.filter((c) => (c.state === 'proposed' || c.state === 'out_of_date') && !c.thread);
   const items = activity(history, threads, tools, layout);
@@ -101,7 +103,9 @@ export function History({ history, outside, board = null, now_ms, onAccept, onRe
                   <span className="dim mono">{ago(c.created_ms, now_ms)}</span>
                   <span>{c.summary}</span>
                   <span />
-                  <span className="dim">{c.state === 'rejected' ? `Rejected${c.reason ? `: ${c.reason}` : ''} · ` : ''}{authorLine(c.author)}{c.commit ? ` · ${c.commit.slice(0, 7)}` : ''}</span>
+                  <span className="dim">{c.state === 'rejected' ? `Rejected${c.reason ? `: ${c.reason}` : ''} · ` : ''}{authorLine(c.author)}{c.commit ? ` · ${c.commit.slice(0, 7)}` : ''}
+                    {c.undone_by ? ' · undone' : c.state === 'applied' && c.commit && !c.undoes && onUndo && c.author.kind !== 'outside'
+                      ? <> · <button className="undo-btn" aria-label={`Undo ${c.summary}`} data-tip="Take this change back as a new change; later changes stay" onClick={() => onUndo(c.id)}>Undo</button></> : null}</span>
                 </motion.li>
               );
             }

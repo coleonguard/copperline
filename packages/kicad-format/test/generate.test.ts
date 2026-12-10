@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { readBoard } from '../src/board.js';
-import { generateBoard, type GenPart } from '../src/generate.js';
+import { addParts, blankBoard, generateBoard, setOutline, type GenPart } from '../src/generate.js';
 
 const mod = (n: string) => readFileSync(new URL(`./fixtures/mods/${n}.kicad_mod`, import.meta.url), 'utf8');
 const parts: GenPart[] = [
@@ -43,5 +43,36 @@ describe('a new board from a netlist', () => {
   it('keeps a size that was asked for', () => {
     const g = generateBoard({ name: 'ldo', parts, w_mm: 20, h_mm: 15 });
     expect([g.w_mm, g.h_mm]).toEqual([20, 15]);
+  });
+});
+
+describe('building a board up from nothing', () => {
+  it('starts as an empty outline of the size asked for', () => {
+    const b = readBoard(blankBoard('empty', 50, 30));
+    expect(b.footprints).toEqual([]);
+    const xs = b.outline.flatMap((s) => [s.a[0], s.b[0]]);
+    const ys = b.outline.flatMap((s) => [s.a[1], s.b[1]]);
+    expect(Math.max(...xs) - Math.min(...xs)).toBeCloseTo(50, 6);
+    expect(Math.max(...ys) - Math.min(...ys)).toBeCloseTo(30, 6);
+  });
+  it('adds parts with their nets where asked, and refuses a reference already on the board', () => {
+    const t = addParts(blankBoard('x', 50, 30), [{ part: parts[0]!, x_mm: 110, y_mm: 110, rot_deg: 90 }, { part: parts[1]!, x_mm: 120, y_mm: 110, rot_deg: 0 }]);
+    const b = readBoard(t);
+    const u1 = b.footprints.find((f) => f.ref === 'U1')!;
+    expect([u1.x_mm, u1.y_mm, u1.rot_deg]).toEqual([110, 110, 90]);
+    expect(u1.pads.find((p) => p.number === '5')!.net).toBe('VOUT');
+    expect(() => addParts(t, [{ part: parts[0]!, x_mm: 0, y_mm: 0, rot_deg: 0 }])).toThrow(/U1 is already on the board/);
+  });
+  it('replaces the outline', () => {
+    const t = setOutline(blankBoard('x', 50, 30), 100, 100, 180, 140);
+    const b = readBoard(t);
+    const xs = b.outline.flatMap((s) => [s.a[0], s.b[0]]);
+    expect([Math.min(...xs), Math.max(...xs)]).toEqual([100, 180]);
+    expect(b.outline.length).toBe(4);
+  });
+  it('tells where it packed each part, so the same layout can be sent as edits', () => {
+    const g = generateBoard({ name: 'ldo', parts });
+    const b = readBoard(g.text);
+    for (const f of b.footprints) expect(g.positions[f.ref]).toEqual([f.x_mm, f.y_mm]);
   });
 });

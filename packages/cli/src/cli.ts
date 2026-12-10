@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /** copperline serve <dir> [--port N] [--open] | copperline check <dir> [--only a,b] | copperline models fetch <dir> | copperline mcp */
 import { execFile } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { decl, renderDocs } from '@copperline/agent-api';
@@ -20,8 +20,8 @@ const USAGE = `usage:
   copperline do <name> ['<json args>']                 an action, likewise
   copperline connect <name> [--grants read,talk,...]   a new agent session: prints its token and setup lines
   copperline docs                                      the agent API, generated from its declarations
-  copperline new <dir> --netlist n.json [--lib d] [--rules p.kicad_pro] [--size WxH]
-                                                       a new board from a netlist, parts packed for Place
+  copperline new <dir> [--netlist n.json] [--lib d] [--rules p.kicad_pro] [--size WxH]
+                                                       a new board: empty, or from a netlist with parts packed for Place
 `;
 
 /** A call to the running studio, as an agent (the person's launch token only with asPerson). */
@@ -60,6 +60,11 @@ export async function main(argv: string[], write: (s: string) => void = (s) => p
   }
   if (cmd === 'serve' && rest[0]) {
     const port = flag(rest, '--port');
+    // An empty or new folder: start an empty board there, for an agent (or the person) to build up from a description.
+    const dir = resolve(rest[0]);
+    if (!existsSync(dir) || !readdirSync(dir).some((f) => f.endsWith('.kicad_pcb'))) {
+      if (await newProject(dir, undefined, {}, write) !== 0) return 1;
+    }
     const s = await startServer({ dir: resolve(rest[0]), ...(port ? { port: Number(port) } : {}) });
     const link = `${s.url}/?token=${s.token}`;
     write(`Copperline is running for ${resolve(rest[0])}\nOpen ${link}\n`);
@@ -103,10 +108,10 @@ export async function main(argv: string[], write: (s: string) => void = (s) => p
     return 0;
   }
   if (cmd === 'docs') { write(renderDocs()); return 0; }
-  if (cmd === 'new' && rest[0] && flag(rest, '--netlist')) {
+  if (cmd === 'new' && rest[0]) {
     const libs = rest.flatMap((a, i) => (a === '--lib' && rest[i + 1] ? [resolve(rest[i + 1]!)] : []));
     const [w, h] = (flag(rest, '--size') ?? '').split('x').map(Number);
-    return newProject(resolve(rest[0]), resolve(flag(rest, '--netlist')!), { libs, ...(w && h ? { w_mm: w, h_mm: h } : {}), ...(flag(rest, '--rules') ? { rules: resolve(flag(rest, '--rules')!) } : {}) }, write);
+    return newProject(resolve(rest[0]), flag(rest, '--netlist') ? resolve(flag(rest, '--netlist')!) : undefined, { libs, ...(w && h ? { w_mm: w, h_mm: h } : {}), ...(flag(rest, '--rules') ? { rules: resolve(flag(rest, '--rules')!) } : {}) }, write);
   }
   if (cmd === 'mcp') {
     await runStdio();

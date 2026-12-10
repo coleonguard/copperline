@@ -23,13 +23,15 @@ export function describeOp(op: Op, board: Board | null): string {
     case 'delete_via': return 'Delete a via';
     case 'move_ref_text': return op.layer ? `Move ${op.ref}'s reference to ${op.layer}` : `Move ${op.ref}'s reference`;
     case 'set_marks': return `Draw ${op.rects.length} ${op.tag} mark${op.rects.length === 1 ? '' : 's'}`;
+    case 'add_part': return `Add ${op.ref}${op.value ? ` (${op.value})` : ''}, ${op.footprint.split(':').pop()}`;
+    case 'set_outline': return `Make the outline ${n(op.x1_mm - op.x0_mm, 1)} × ${n(op.y1_mm - op.y0_mm, 1)} mm`;
   }
 }
 
 /** Many ops (a layout job's result) in one line: what kind of edits and how many. */
 export function opsSummary(ops: Op[]): string {
   const c = (k: Op['kind']) => ops.filter((o) => o.kind === k).length;
-  const parts: [number, string, string][] = [[c('move_part'), 'part moved', 'parts moved'], [c('add_track'), 'new track', 'new tracks'], [c('add_via'), 'via', 'vias'],
+  const parts: [number, string, string][] = [[c('add_part'), 'new part', 'new parts'], [c('set_outline'), 'outline', 'outlines'], [c('move_part'), 'part moved', 'parts moved'], [c('add_track'), 'new track', 'new tracks'], [c('add_via'), 'via', 'vias'],
     [c('delete_track') + c('delete_via'), 'removed', 'removed'], [c('move_ref_text'), 'reference', 'references'], [c('set_marks'), 'mark set', 'mark sets'], [c('set_lock'), 'lock', 'locks']];
   return parts.filter(([k]) => k).map(([k, one, many]) => `${k} ${k === 1 ? one : many}`).join(' · ');
 }

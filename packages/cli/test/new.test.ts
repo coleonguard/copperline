@@ -74,3 +74,16 @@ describe('copperline new', () => {
     expect(o.text()).toMatch(/already/);
   });
 });
+
+describe('copperline new without a netlist', () => {
+  it('makes an empty board in a git repository, ready for an agent to add parts', async () => {
+    const out = join(mkdtempSync(join(tmpdir(), 'cl-new-')), 'blinky');
+    const o = capture();
+    expect(await main(['new', out, '--size', '40x30'], o.write)).toBe(0);
+    const b = readBoard(readFileSync(join(out, 'blinky.kicad_pcb'), 'utf8'));
+    expect(b.footprints).toEqual([]);
+    expect(Math.max(...b.outline.flatMap((s) => [s.a[0], s.b[0]])) - Math.min(...b.outline.flatMap((s) => [s.a[0], s.b[0]]))).toBeCloseTo(40, 6);
+    expect(existsSync(join(out, '.git'))).toBe(true);
+    expect(o.text()).toMatch(/empty 40 × 30 mm board/);
+  });
+});

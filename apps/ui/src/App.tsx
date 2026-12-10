@@ -133,7 +133,7 @@ export function App() {
       focus={s.focus && now - s.focus.at_ms < 30_000 ? s.focus : attentionOf(s.tools, now)} onSelect={studio.select} onLayer={studio.setLayer}
       commentMode={s.commentMode} onCommentMode={studio.setCommentMode} onPlace={studio.startDraft} goTo={goTo} marks={marks}
       tools={<RunMenu selection={s.selection} running={s.layout.find((j) => j.state === 'running') ?? null}
-        onRun={studio.runLayout} onStop={studio.stopLayout} />}
+        onRun={studio.runLayout} onStop={studio.stopLayout} onBuild={studio.build} onError={studio.fail} />}
       overlay={(at) => {
         const openAt = openThread ? threadPoint(openThread, s.board) : null;
         const draftAt = s.draft ? anchorPoint(s.draft.anchor, s.board) : null;
@@ -164,7 +164,7 @@ export function App() {
         working={agentWorking} />
       {connecting ? <Connect agents={s.agents} onClose={() => setConnecting(false)} /> : null}
       <div className="body">
-        <History history={s.history} outside={s.outside} board={s.board} now_ms={now} onAccept={(id) => { setDiffId(null); studio.accept(id); }}
+        <History history={s.history} outside={s.outside} board={s.board} now_ms={now} onUndo={studio.undo} onAccept={(id) => { setDiffId(null); studio.accept(id); }}
           onReject={(id) => { setDiffId(null); studio.reject(id); }} onDiff={(id) => setDiffId(id === diffId ? null : id)} onAdopt={studio.adopt}
           threads={s.threads} listening={s.listening} agentName={agentName} tools={s.tools} agents={s.agents} layout={s.layout} onMessage={(t) => void studio.comment(null, t)} onAct={studio.act}
           onOpenThread={(id) => {

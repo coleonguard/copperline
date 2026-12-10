@@ -56,11 +56,11 @@ export class Project {
     this.events.emit({ type: 'focus', note, ...where });
   }
 
-  submit(author: Author, ops: Op[], summary: string, opts: { propose?: boolean; thread?: string } = {}): Promise<Change> {
+  submit(author: Author, ops: Op[], summary: string, opts: { propose?: boolean; thread?: string; autopilot?: boolean } = {}): Promise<Change> {
     return this.queue.run(() => this.submitNow(author, ops, summary, opts));
   }
 
-  private async submitNow(author: Author, ops: Op[], summary: string, opts: { propose?: boolean; thread?: string }): Promise<Change> {
+  private async submitNow(author: Author, ops: Op[], summary: string, opts: { propose?: boolean; thread?: string; autopilot?: boolean }): Promise<Change> {
     if (author.kind === 'agent' && (/[\r\n<>]/.test(author.name) || !author.name.trim() || author.name.length > 64)) {
       throw new Error('agent name must be one line of at most 64 characters, without < or >');
     }
@@ -68,7 +68,7 @@ export class Project {
     {
       const change: Change = { id: randomUUID().slice(0, 8), author, ops, summary, state: 'proposed', base_commit: await headCommit(this.dir), created_ms: this.clock(),
         ...(opts.thread ? { thread: opts.thread } : {}) };
-      if (opts.propose || decide(author, ops, this.currentMode, this.currentBoard) === 'propose') {
+      if (opts.propose || decide(author, ops, this.currentMode, this.currentBoard, { autopilot: !!opts.autopilot }) === 'propose') {
         // Check the ops fit the board now, so a proposal that can never apply is rejected at once.
         try { applyOps(this.readPcb(), ops); } catch (e) { return this.record({ ...change, state: 'rejected', reason: errorText(e) }); }
         return this.record(change);
@@ -83,6 +83,48 @@ export class Project {
       const done = await this.acceptNow(id);
       this.note({ kind: 'accepted', change: id, ...(done.thread ? { thread: done.thread } : {}) });
       return done;
+    });
+  }
+
+  /**
+   * Take back an applied change: a new change and commit that reverses only its edits, keeping what came after
+   * (a three-way merge of the board file). Refused when later edits overlap it.
+   */
+  undo(author: Author, id: string): Promise<Change> {
+    return this.queue.run(async () => {
+      await this.syncHead();
+      const target = this.find(id);
+      if (target.state !== 'applied' || !target.commit) throw new Error(`change ${id} is not applied, so there is nothing to undo`);
+      if (target.undone_by) throw new Error(`change ${id} was already undone by ${target.undone_by}`);
+      if ((await dirtyDesignFiles(this.dir)).length) throw new Error('outside edits pending: adopt or discard them first');
+      const { git } = await import('./git.js');
+      const { mkdtempSync, rmSync } = await import('node:fs');
+      const { tmpdir } = await import('node:os');
+      const tmp = mkdtempSync(join(tmpdir(), 'cl-undo-'));
+      let text: string;
+      try {
+        const at = (rev: string) => git(this.dir, 'show', `${rev}:${this.pcbFile}`).then((t) => t + '\n').catch(() => '');
+        const [mine, base, theirs] = [join(tmp, 'now'), join(tmp, 'base'), join(tmp, 'before')];
+        writeFileSync(mine, this.readPcb());
+        writeFileSync(base, await at(target.commit));
+        writeFileSync(theirs, await at(`${target.commit}^`));
+        // Reading the merge result back: 0 means clean, a positive count means conflicting hunks.
+        try { await git(tmp, 'merge-file', '-q', mine, base, theirs); } catch {
+          throw new Error(`cannot undo ${id}: later changes edited the same parts of the board`);
+        }
+        text = readFileSync(mine, 'utf8');
+        if (!this.readPcb().endsWith('\n') && text.endsWith('\n')) text = text.slice(0, -1);
+      } finally { rmSync(tmp, { recursive: true, force: true }); }
+      try { readBoard(text); } catch (e) { throw new Error(`cannot undo ${id}: ${errorText(e)}`); }
+      const change: Change = { id: randomUUID().slice(0, 8), author, ops: [], summary: `Undo: ${target.summary}`, state: 'proposed',
+        base_commit: await headCommit(this.dir), created_ms: this.clock(), undoes: id };
+      // Mark the old change first, so the mark goes into the same commit as the undo.
+      target.undone_by = change.id;
+      try {
+        const done = await this.applyChange(change, false, text);
+        this.events.emit({ type: 'change', change: target });
+        return done;
+      } catch (e) { delete target.undone_by; throw e; }
     });
   }
 
@@ -327,11 +369,11 @@ export class Project {
     this.events.emit({ type: 'board', board: this.currentBoard });
   }
 
-  private async applyChange(change: Change, accepting = false): Promise<Change> {
+  private async applyChange(change: Change, accepting = false, given?: string): Promise<Change> {
     if ((await dirtyDesignFiles(this.dir)).length) throw new Error('outside edits pending: adopt or discard them first');
     let text: string;
     try {
-      text = applyOps(this.readPcb(), change.ops);
+      text = given ?? applyOps(this.readPcb(), change.ops);
     } catch (e) {
       if (!(e instanceof EditError)) throw e;
       if (accepting) {

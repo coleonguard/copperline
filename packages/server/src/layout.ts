@@ -22,6 +22,8 @@ export interface LayoutJob {
   kind: LayoutKind;
   title: string;
   by: Author;
+  /** Started by an agent with autopilot: its result applies instead of waiting as a proposal. */
+  autopilot?: boolean;
   scope: LayoutScope;
   state: 'running' | 'done' | 'failed' | 'stopped';
   started_ms: number;
@@ -41,7 +43,7 @@ export interface LayoutJob {
 export interface LayoutDeps {
   dir: string;
   pcbFile: () => string;
-  submit: (author: Author, ops: Op[], summary: string) => Promise<Change>;
+  submit: (author: Author, ops: Op[], summary: string, opts?: { autopilot?: boolean }) => Promise<Change>;
   /** How a result would move DRC, in a few words ("DRC 0 → 0"), or undefined when it cannot tell. */
   judge?: (ops: Op[]) => Promise<string | undefined>;
   onUpdate: (job: LayoutJob) => void;
@@ -103,10 +105,10 @@ export class LayoutJobs {
   running(): LayoutJob | undefined { return [...this.jobs.values()].find((j) => j.state === 'running'); }
 
   /** Start a job. One at a time: two layout jobs on one board would fight. */
-  start(kind: LayoutKind, by: Author, scope: LayoutScope = {}, opts: { seed?: number; settings?: Record<string, unknown> } = {}): LayoutJob {
+  start(kind: LayoutKind, by: Author, scope: LayoutScope = {}, opts: { seed?: number; settings?: Record<string, unknown>; autopilot?: boolean } = {}): LayoutJob {
     const busy = this.running();
     if (busy) throw Object.assign(new Error(`${busy.title} is still running (job ${busy.id}); stop it or wait`), { status: 409 });
-    const job: LayoutJob = { id: `L${randomUUID().slice(0, 6)}`, kind, title: LAYOUT_TITLES[kind], by, scope, state: 'running', started_ms: this.clock(), progress: 0, note: 'Starting', score: {}, preview: [] };
+    const job: LayoutJob = { id: `L${randomUUID().slice(0, 6)}`, kind, title: LAYOUT_TITLES[kind], by, scope, state: 'running', started_ms: this.clock(), progress: 0, note: 'Starting', score: {}, preview: [], ...(opts.autopilot ? { autopilot: true } : {}) };
     this.jobs.set(job.id, job);
     if (this.jobs.size > 30) this.jobs.delete(this.jobs.keys().next().value!);
     const board = readBoard(readFileSync(join(this.deps.dir, this.deps.pcbFile()), 'utf8'));
@@ -192,7 +194,7 @@ export class LayoutJobs {
       this.deps.onUpdate(job);
       const verdict = await this.deps.judge?.(result.ops).catch(() => undefined);
       const summary = verdict ? `${result.summary} · ${verdict}` : result.summary;
-      const change = await this.deps.submit(job.by, result.ops, summary);
+      const change = await this.deps.submit(job.by, result.ops, summary, job.autopilot ? { autopilot: true } : {});
       Object.assign(job, { state: change.state === 'rejected' ? 'failed' : 'done', summary, change: change.id, note: summary, preview: [],
         ...(change.state === 'rejected' ? { error: change.reason ?? 'the result no longer fits the board' } : {}) });
     } catch (e) {

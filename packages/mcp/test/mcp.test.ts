@@ -121,7 +121,7 @@ describe('MCP connector', () => {
   it('says who the agent is and what it may do', async () => {
     const { data } = await call('whoami');
     expect(data).toMatchObject({ name: 'Claude Code', kind: 'agent' });
-    expect(data.missing).toEqual(['network', 'export']);
+    expect(data.missing).toEqual(['network', 'export', 'autopilot']);
   });
 
   it('works with a session token of its own', async () => {

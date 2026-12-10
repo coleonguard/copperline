@@ -54,11 +54,12 @@ describe('the registry', () => {
 describe('permission presets', () => {
   it('go from looking only to everything, each including the one before, and the default is one of them', async () => {
     const { PRESETS, presetOf, DEFAULT_GRANTS, PERMISSIONS } = await import('../src/registry.js');
-    expect(PRESETS.map((p) => p.id)).toEqual(['look', 'suggest', 'edit', 'full']);
+    expect(PRESETS.map((p) => p.id)).toEqual(['look', 'suggest', 'edit', 'full', 'auto']);
     for (let i = 1; i < PRESETS.length; i++) expect(PRESETS[i]!.grants).toEqual(expect.arrayContaining(PRESETS[i - 1]!.grants));
     expect(PRESETS.every((p) => p.grants.includes('read') && p.help.length > 10)).toBe(true);
     expect(presetOf(DEFAULT_GRANTS)).toBe('edit');
-    expect(presetOf([...PERMISSIONS])).toBe('full');
+    expect(presetOf([...PERMISSIONS])).toBe('auto');
+    expect(PRESETS.find((p) => p.id === 'full')!.grants).not.toContain('autopilot');
     expect(presetOf(['read', 'export'])).toBeNull();
     expect(PRESETS.find((p) => p.id === 'suggest')!.grants).not.toContain('apply');
   });

@@ -1,4 +1,4 @@
-import { addBulk, addTrack, addVia, deleteTrack, deleteVia, moveFootprint, moveRefText, setFootprintLocked, setMarks } from '@copperline/kicad-format';
+import { addBulk, addParts, setOutline, addTrack, addVia, deleteTrack, deleteVia, moveFootprint, moveRefText, setFootprintLocked, setMarks } from '@copperline/kicad-format';
 import type { Op } from './types.js';
 
 /** Apply ops in order to board text. Throws EditError when an op no longer fits the board. */
@@ -32,6 +32,8 @@ function applyOne(text: string, op: Op): string {
       case 'delete_via': return deleteVia(t, op.uuid);
       case 'move_ref_text': return moveRefText(t, op.ref, op.x_mm, op.y_mm, op.layer);
       case 'set_marks': return setMarks(t, op.tag, op.layer, op.rects);
+      case 'add_part': return addParts(t, [{ part: { ref: op.ref, footprint: op.footprint, value: op.value, mod: op.mod, pins: op.pins }, x_mm: op.x_mm, y_mm: op.y_mm, rot_deg: op.rot_deg }]);
+      case 'set_outline': return setOutline(t, op.x0_mm, op.y0_mm, op.x1_mm, op.y1_mm);
     }
   }, text);
 }
@@ -46,5 +48,7 @@ export function describeOp(op: Op): string {
     case 'delete_via': return `Delete via ${op.uuid.slice(0, 8)}`;
     case 'move_ref_text': return `Move ${op.ref} reference${op.layer ? ` to ${op.layer}` : ''}`;
     case 'set_marks': return `Draw ${op.rects.length} ${op.tag} mark(s) on ${op.layer}`;
+    case 'add_part': return `Add ${op.ref} (${op.value || op.footprint}) at (${op.x_mm.toFixed(2)}, ${op.y_mm.toFixed(2)}) mm`;
+    case 'set_outline': return `Set the outline to ${(op.x1_mm - op.x0_mm).toFixed(1)} × ${(op.y1_mm - op.y0_mm).toFixed(1)} mm`;
   }
 }

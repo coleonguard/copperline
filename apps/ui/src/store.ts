@@ -194,6 +194,9 @@ export function useStudio(opts: { passive?: boolean } = {}) {
   return {
     runLayout: (kind: LayoutJob['kind'], args: Record<string, unknown>) => guard(api.runLayout(kind, args)),
     stopLayout: (id: string) => guard(api.stopLayout(id)),
+    build: (action: 'add_parts' | 'set_outline', args: Record<string, unknown>) => guard(api.build(action, args)),
+    undo: (id: string) => guard(api.undo(id)),
+    fail: (message: string) => dispatch({ type: 'error', error: message }),
     state,
     select: (selection: Selection) => dispatch({ type: 'select', selection }),
     setLayer: (layer: string) => dispatch({ type: 'layer', layer }),

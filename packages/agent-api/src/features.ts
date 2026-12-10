@@ -51,14 +51,14 @@ export const board = defineFeature({
       permission: 'read', kind: 'read', who: 'person' },
     { name: 'move_part', doc: 'Move and/or rotate a part.', input: { ref: z.string(), x_mm: mm, y_mm: mm, rot_deg: z.number(), summary },
       example: { ref: 'U6', x_mm: 120, y_mm: 95, rot_deg: 0, summary: 'Move U6' }, permission: 'propose', kind: 'design', who: 'both',
-      approval: 'Always a proposal the person accepts or rejects.' },
+      approval: 'Always a proposal the person accepts or rejects, unless your session has autopilot.' },
     { name: 'add_track', doc: 'Add one straight track segment on a copper layer, on an existing net.', input: { ...track, summary },
       example: { x1_mm: 110, y1_mm: 100, x2_mm: 112, y2_mm: 100, width_mm: 0.25, layer: 'F.Cu', net: '/V3V3', summary: 'Add a stub' },
       permission: 'propose', kind: 'design', who: 'both', approval: 'Applies in Watch mode; a proposal after take-over, on a locked part, or without apply.' },
     { name: 'delete_track', doc: 'Delete one track segment by uuid.', input: { uuid: z.string(), summary }, example: { uuid: '00000000-0000-0000-0000-000000000000', summary: 'Delete a stub' },
       permission: 'propose', kind: 'design', who: 'both', approval: 'Applies in Watch mode; a proposal after take-over, on a locked part, or without apply.' },
     { name: 'set_lock', doc: 'Lock or unlock a part. A locked part can be proposed about but never changed directly.', input: { ref: z.string(), locked: z.boolean(), summary: summary.optional() },
-      example: { ref: 'U6', locked: true }, permission: 'propose', kind: 'design', who: 'both', approval: 'Always a proposal the person accepts or rejects.' },
+      example: { ref: 'U6', locked: true }, permission: 'propose', kind: 'design', who: 'both', approval: 'Always a proposal the person accepts or rejects, unless your session has autopilot.' },
   ],
 });
 
@@ -194,20 +194,46 @@ export const layout = defineFeature({
   decls: [
     { name: 'place', doc: 'Place parts by annealing (wire length, decoupling next to its IC, congestion), then legalise. Moves the parts given, or every unlocked part. Rips up the routing it breaks.',
       input: { refs: z.array(z.string()).optional().describe('parts to move; others stay put'), seed: z.number().int().optional(), iterations: z.number().int().positive().optional() },
-      example: { refs: ['C7'], iterations: 500 }, permission: 'propose', kind: 'job', who: 'both', approval: 'Ends as a proposal the person accepts or rejects.' },
+      example: { refs: ['C7'], iterations: 500 }, permission: 'propose', kind: 'job', who: 'both', approval: 'Ends as a proposal the person accepts or rejects, unless your session has autopilot.' },
     { name: 'route', doc: 'Route open connections with a maze router (both layers, vias, net-class widths). The nets given, the nets of the parts given, or every net; rip_up redoes their routing from scratch. Poured nets are left to the pour.',
       input: { nets: z.array(z.string()).optional(), refs: z.array(z.string()).optional(), rip_up: z.boolean().optional() },
-      example: { nets: ['/I2C_SDA'] }, permission: 'propose', kind: 'job', who: 'both', approval: 'Ends as a proposal the person accepts or rejects.' },
+      example: { nets: ['/I2C_SDA'] }, permission: 'propose', kind: 'job', who: 'both', approval: 'Ends as a proposal the person accepts or rejects, unless your session has autopilot.' },
     { name: 'repair_routes', doc: 'Rip up every track in a clearance violation and route what that leaves open.', input: {},
-      example: {}, permission: 'propose', kind: 'job', who: 'both', approval: 'Ends as a proposal the person accepts or rejects.' },
+      example: {}, permission: 'propose', kind: 'job', who: 'both', approval: 'Ends as a proposal the person accepts or rejects, unless your session has autopilot.' },
     { name: 'clean_silk', doc: 'Move each reference that sits on a pad, another reference or the board edge to a clear spot by its part (the fab layer if there is none).',
-      input: { refs: z.array(z.string()).optional() }, example: {}, permission: 'propose', kind: 'job', who: 'both', approval: 'Ends as a proposal the person accepts or rejects.' },
+      input: { refs: z.array(z.string()).optional() }, example: {}, permission: 'propose', kind: 'job', who: 'both', approval: 'Ends as a proposal the person accepts or rejects, unless your session has autopilot.' },
     { name: 'draw_marks', doc: "Draw the housing and keep-out marks defined in copperline/marks.json around their parts on user layers, replacing the last ones.",
-      input: {}, example: {}, permission: 'propose', kind: 'job', who: 'both', approval: 'Ends as a proposal the person accepts or rejects.' },
+      input: {}, example: {}, permission: 'propose', kind: 'job', who: 'both', approval: 'Ends as a proposal the person accepts or rejects, unless your session has autopilot.' },
     { name: 'get_layout_job', doc: 'A layout job: running (progress, score, what it is doing), done (its proposal and summary), failed or stopped. Without job: the recent ones.',
       input: { job: z.string().optional() }, example: {}, permission: 'read', kind: 'read', who: 'both' },
     { name: 'stop_layout_job', doc: 'Stop a running layout job. Nothing it did is kept.', input: { job: z.string() },
       example: { job: 'L1' }, permission: 'propose', kind: 'job', who: 'both' },
+  ],
+});
+
+export const build = defineFeature({
+  id: 'build',
+  events: [],
+  guidance: 'Building a board from a description: work out the circuit, then find_footprint for each part (KiCad library ids such as '
+    + '"Capacitor_SMD:C_0402_1005Metric") and get_footprint for its pad numbers, then add_parts with each part\'s pins mapped to nets. '
+    + 'Parts arrive packed in rows; then place, route, clean_silk, run_checks, and fix what the checks find. Without autopilot every '
+    + 'step is a proposal: tell the person what is waiting. undo takes back an applied change, keeping what came after.',
+  decls: [
+    { name: 'find_footprint', doc: 'Search the KiCad footprint libraries (the install and the project\'s own .pretty folders) by words in the library or name, e.g. "0402 capacitor" or "SOT-23-5".',
+      input: { text: z.string().min(1), limit: z.number().int().positive().max(50).optional() }, example: { text: 'C_0402' }, permission: 'read', kind: 'read', who: 'both' },
+    { name: 'get_footprint', doc: 'One library footprint: its pads (number, position, size), courtyard size and description, so you can map pins to nets.',
+      input: { id: z.string().describe('"Library:Name"') }, example: { id: 'Capacitor_SMD:C_0402_1005Metric' }, permission: 'read', kind: 'read', who: 'both' },
+    { name: 'add_parts', doc: 'Put library parts on the board with their pins wired to nets (a netlist). On an empty board they are packed in rows and the outline sized to hold them (or to w_mm × h_mm); otherwise they go in rows below the board and the outline grows. Then run place.',
+      input: { parts: z.array(z.object({ ref: z.string().min(1), footprint: z.string().describe('"Library:Name"'), value: z.string().optional(),
+        pins: z.record(z.string(), z.string()).describe('pad number to net name, e.g. {"1":"VIN","2":"GND"}') })).min(1),
+        w_mm: z.number().positive().optional(), h_mm: z.number().positive().optional(), summary: summary.optional() },
+      example: { parts: [{ ref: 'C1', footprint: 'Capacitor_SMD:C_0402_1005Metric', value: '100n', pins: { '1': 'V3V3', '2': 'GND' } }] },
+      permission: 'propose', kind: 'design', who: 'both', approval: 'A proposal the person accepts, unless your session has autopilot.' },
+    { name: 'set_outline', doc: 'Make the board outline a w_mm × h_mm rectangle, keeping its top-left corner.',
+      input: { w_mm: z.number().positive(), h_mm: z.number().positive(), summary: summary.optional() }, example: { w_mm: 60, h_mm: 40 },
+      permission: 'propose', kind: 'design', who: 'both', approval: 'A proposal the person accepts, unless your session has autopilot.' },
+    { name: 'undo', doc: 'Take back an applied change as a new change, keeping the ones after it. Refused when later changes edited the same things.',
+      input: { id: z.string() }, example: { id: 'c1' }, permission: 'autopilot', kind: 'design', who: 'both' },
   ],
 });
 
@@ -240,7 +266,7 @@ export const sessions = defineFeature({
 });
 
 /** In order: the instructions follow it. */
-export const FEATURES: Feature[] = [board, checks, history, threads, feed, view, sight, layout, fab, sessions];
+export const FEATURES: Feature[] = [board, build, checks, history, threads, feed, view, sight, layout, fab, sessions];
 
 const BY_NAME = new Map<string, Decl>(FEATURES.flatMap((f) => f.decls.map((d) => [d.name, d] as const)));
 export const decl = (name: string): Decl | undefined => BY_NAME.get(name);

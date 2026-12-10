@@ -35,6 +35,7 @@ Every tool below is an MCP tool, an HTTP call (`GET /api/read/<name>` or `POST /
 - `run`: run checks and previews
 - `network`: reach the network: JLCPCB stock, 3D models
 - `export`: write the fabrication package
+- `autopilot`: apply its own part moves, new parts and layout results without waiting for you (Watch mode only); every change is a commit you can undo
 
 ## board
 
@@ -48,15 +49,30 @@ Read before you edit: board_summary for the overview, get or search for any addr
   - arguments: address, depth?; example `{"address":"net:/VSYS","depth":"short"}`
 - `search` (read, needs `read`): Find parts, nets, findings, threads and changes whose name or text matches; returns addresses with one-line descriptions.
   - arguments: text, limit?; example `{"text":"VSYS"}`
-- `move_part` (design, needs `propose`): Move and/or rotate a part. Always a proposal the person accepts or rejects.
+- `move_part` (design, needs `propose`): Move and/or rotate a part. Always a proposal the person accepts or rejects, unless your session has autopilot.
   - arguments: ref, x_mm, y_mm, rot_deg, summary; example `{"ref":"U6","x_mm":120,"y_mm":95,"rot_deg":0,"summary":"Move U6"}`
 - `add_track` (design, needs `propose`): Add one straight track segment on a copper layer, on an existing net. Applies in Watch mode; a proposal after take-over, on a locked part, or without apply.
   - arguments: x1_mm, y1_mm, x2_mm, y2_mm, width_mm, layer, net, summary; example `{"x1_mm":110,"y1_mm":100,"x2_mm":112,"y2_mm":100,"width_mm":0.25,"layer":"F.Cu","net":"/V3V3","summary":"Add a stub"}`
 - `delete_track` (design, needs `propose`): Delete one track segment by uuid. Applies in Watch mode; a proposal after take-over, on a locked part, or without apply.
   - arguments: uuid, summary; example `{"uuid":"00000000-0000-0000-0000-000000000000","summary":"Delete a stub"}`
-- `set_lock` (design, needs `propose`): Lock or unlock a part. A locked part can be proposed about but never changed directly. Always a proposal the person accepts or rejects.
+- `set_lock` (design, needs `propose`): Lock or unlock a part. A locked part can be proposed about but never changed directly. Always a proposal the person accepts or rejects, unless your session has autopilot.
   - arguments: ref, locked, summary?; example `{"ref":"U6","locked":true}`
 - events: `change`, `outside_change`
+
+## build
+
+Building a board from a description: work out the circuit, then find_footprint for each part (KiCad library ids such as "Capacitor_SMD:C_0402_1005Metric") and get_footprint for its pad numbers, then add_parts with each part's pins mapped to nets. Parts arrive packed in rows; then place, route, clean_silk, run_checks, and fix what the checks find. Without autopilot every step is a proposal: tell the person what is waiting. undo takes back an applied change, keeping what came after.
+
+- `find_footprint` (read, needs `read`): Search the KiCad footprint libraries (the install and the project's own .pretty folders) by words in the library or name, e.g. "0402 capacitor" or "SOT-23-5".
+  - arguments: text, limit?; example `{"text":"C_0402"}`
+- `get_footprint` (read, needs `read`): One library footprint: its pads (number, position, size), courtyard size and description, so you can map pins to nets.
+  - arguments: id; example `{"id":"Capacitor_SMD:C_0402_1005Metric"}`
+- `add_parts` (design, needs `propose`): Put library parts on the board with their pins wired to nets (a netlist). On an empty board they are packed in rows and the outline sized to hold them (or to w_mm × h_mm); otherwise they go in rows below the board and the outline grows. Then run place. A proposal the person accepts, unless your session has autopilot.
+  - arguments: parts, w_mm?, h_mm?, summary?; example `{"parts":[{"ref":"C1","footprint":"Capacitor_SMD:C_0402_1005Metric","value":"100n","pins":{"1":"V3V3","2":"GND"}}]}`
+- `set_outline` (design, needs `propose`): Make the board outline a w_mm × h_mm rectangle, keeping its top-left corner. A proposal the person accepts, unless your session has autopilot.
+  - arguments: w_mm, h_mm, summary?; example `{"w_mm":60,"h_mm":40}`
+- `undo` (design, needs `autopilot`): Take back an applied change as a new change, keeping the ones after it. Refused when later changes edited the same things.
+  - arguments: id; example `{"id":"c1"}`
 
 ## checks
 
@@ -130,15 +146,15 @@ See before you judge layout: snapshot gives an image of the board (or schematic 
 
 Layout jobs do the heavy work: place (annealing), route (a maze router on both layers), repair_routes (rip up clearance violations and reconnect), clean_silk (references off pads and each other) and draw_marks (housing and keep-out marks from copperline/marks.json). Each runs on the board as it is, the person watches it on the board, and it ends as one proposal with its DRC result; the person accepts or rejects it. One runs at a time. They return at once with a job: follow it with get_layout_job or wait for the job event, then read the proposal. Scope them (refs, nets) to what you were asked about: a whole-board placement rips up most of the routing. Place, then route what it ripped up.
 
-- `place` (job, needs `propose`): Place parts by annealing (wire length, decoupling next to its IC, congestion), then legalise. Moves the parts given, or every unlocked part. Rips up the routing it breaks. Ends as a proposal the person accepts or rejects.
+- `place` (job, needs `propose`): Place parts by annealing (wire length, decoupling next to its IC, congestion), then legalise. Moves the parts given, or every unlocked part. Rips up the routing it breaks. Ends as a proposal the person accepts or rejects, unless your session has autopilot.
   - arguments: refs?, seed?, iterations?; example `{"refs":["C7"],"iterations":500}`
-- `route` (job, needs `propose`): Route open connections with a maze router (both layers, vias, net-class widths). The nets given, the nets of the parts given, or every net; rip_up redoes their routing from scratch. Poured nets are left to the pour. Ends as a proposal the person accepts or rejects.
+- `route` (job, needs `propose`): Route open connections with a maze router (both layers, vias, net-class widths). The nets given, the nets of the parts given, or every net; rip_up redoes their routing from scratch. Poured nets are left to the pour. Ends as a proposal the person accepts or rejects, unless your session has autopilot.
   - arguments: nets?, refs?, rip_up?; example `{"nets":["/I2C_SDA"]}`
-- `repair_routes` (job, needs `propose`): Rip up every track in a clearance violation and route what that leaves open. Ends as a proposal the person accepts or rejects.
+- `repair_routes` (job, needs `propose`): Rip up every track in a clearance violation and route what that leaves open. Ends as a proposal the person accepts or rejects, unless your session has autopilot.
   - arguments: none; example `{}`
-- `clean_silk` (job, needs `propose`): Move each reference that sits on a pad, another reference or the board edge to a clear spot by its part (the fab layer if there is none). Ends as a proposal the person accepts or rejects.
+- `clean_silk` (job, needs `propose`): Move each reference that sits on a pad, another reference or the board edge to a clear spot by its part (the fab layer if there is none). Ends as a proposal the person accepts or rejects, unless your session has autopilot.
   - arguments: refs?; example `{}`
-- `draw_marks` (job, needs `propose`): Draw the housing and keep-out marks defined in copperline/marks.json around their parts on user layers, replacing the last ones. Ends as a proposal the person accepts or rejects.
+- `draw_marks` (job, needs `propose`): Draw the housing and keep-out marks defined in copperline/marks.json around their parts on user layers, replacing the last ones. Ends as a proposal the person accepts or rejects, unless your session has autopilot.
   - arguments: none; example `{}`
 - `get_layout_job` (read, needs `read`): A layout job: running (progress, score, what it is doing), done (its proposal and summary), failed or stopped. Without job: the recent ones.
   - arguments: job?; example `{}`

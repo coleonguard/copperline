@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { readBoard } from '@copperline/kicad-format';
+import { blankBoard, readBoard } from '@copperline/kicad-format';
 import { applyOps, describeOp } from '../src/ops.js';
 
 const pcb = readFileSync(new URL('../../../fixtures/TL-SN-002/TL-SN-002.kicad_pcb', import.meta.url), 'utf8');
@@ -21,5 +21,18 @@ describe('layout ops', () => {
     expect(b.footprints.find((f) => f.ref === 'U6')!.ref_text!.y_mm).toBeCloseTo(u6.y_mm - 2, 4);
     expect(b.marks.filter((m) => m.tag === 'job_marks')).toHaveLength(1);
     expect(describeOp({ kind: 'add_via', x_mm: 120, y_mm: 121, size_mm: 0.6, drill_mm: 0.3, net: '/VSYS' })).toMatch(/via/i);
+  });
+});
+
+describe('building up a board', () => {
+  it('adds parts and sets the outline as edits', () => {
+    const mod = readFileSync(new URL('../../kicad-format/test/fixtures/mods/C_0402_1005Metric.kicad_mod', import.meta.url), 'utf8');
+    const t = applyOps(blankBoard('x', 40, 30), [
+      { kind: 'set_outline', x0_mm: 100, y0_mm: 100, x1_mm: 160, y1_mm: 140 },
+      { kind: 'add_part', ref: 'C1', footprint: 'Capacitor_SMD:C_0402_1005Metric', value: '1u', mod, pins: { '1': 'A', '2': 'GND' }, x_mm: 110, y_mm: 110, rot_deg: 0 },
+    ]);
+    const b = readBoard(t);
+    expect(b.footprints.map((f) => f.ref)).toEqual(['C1']);
+    expect(Math.max(...b.outline.flatMap((s) => [s.a[0], s.b[0]]))).toBe(160);
   });
 });

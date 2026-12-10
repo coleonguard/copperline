@@ -4,6 +4,7 @@ import { decl, FEATURES, parseAddress, PERMISSIONS, type Button, type Permission
 import { currentEvidence, exportFab, refreshStock, runChecks, type CheckAdapter, type EvidenceStore, type EvidenceView } from '@copperline/checks';
 import { migrateAnchor, type Activity, type ActionInput, type Anchor, type Author, type Op, type Project, type ScreenContext, type Thread } from '@copperline/engine';
 import type { Jobs } from './jobs.js';
+import { footprintInfo, partOps, resolveParts, searchFootprints, type PartSpec } from './library.js';
 import { delta, deltaText, preview, type Delta } from './preview.js';
 import type { LayoutJob, LayoutJobs, LayoutKind, LayoutScope } from './layout.js';
 import type { PublicSession, Sessions } from './sessions.js';
@@ -108,12 +109,16 @@ export function makeHandlers(deps: Deps): { handlers: Record<string, Handler>; n
   const startLayout = (kind: LayoutKind, ctx: Ctx, scope: LayoutScope, opts: { seed?: number; settings?: Record<string, unknown> } = {}) => {
     if (project.pendingOutside()) throw new HttpError(409, 'outside edits pending: the person must adopt them first');
     try {
-      return { ...layoutView(deps.layout.start(kind, ctx.author, scope, opts)), note: 'Running. The person watches it on the board; it ends as a proposal. Follow it with get_layout_job or wait for the job event.' };
+      const auto = isAgent(ctx) && ctx.grants.includes('autopilot');
+      return { ...layoutView(deps.layout.start(kind, ctx.author, scope, { ...opts, ...(auto ? { autopilot: true } : {}) })),
+        note: `Running. The person watches it on the board; it ends as ${auto ? 'an applied change (autopilot)' : 'a proposal'}. Follow it with get_layout_job or wait for the job event.` };
     } catch (e) { throw new HttpError((e as { status?: number }).status ?? 400, (e as Error).message); }
   };
   const edit = async (ctx: Ctx, ops: Op[], summary: string) => {
     // Without apply, every agent edit is a proposal; part moves and locks always are (decide()).
-    const change = await project.submit(ctx.author, ops, summary, isAgent(ctx) && !ctx.grants.includes('apply') ? { propose: true } : {});
+    // Autopilot: the person let this agent apply everything it does (decide() still proposes after take-over or on a locked part).
+    const auto = isAgent(ctx) && ctx.grants.includes('autopilot');
+    const change = await project.submit(ctx.author, ops, summary, auto ? { autopilot: true } : isAgent(ctx) && !ctx.grants.includes('apply') ? { propose: true } : {});
     const note = change.state === 'proposed' ? 'Proposed: waiting for the person to accept or reject it.'
       : change.state === 'applied' ? 'Applied. Checks re-run on their own; you will hear the result as an evidence_delta event.'
         : `Not applied: ${change.reason ?? change.state}`;
@@ -323,6 +328,38 @@ export function makeHandlers(deps: Deps): { handlers: Record<string, Handler>; n
     add_track: async (a, ctx) => edit(ctx, opsFor('add_track', a), String(a.summary)),
     delete_track: async (a, ctx) => edit(ctx, opsFor('delete_track', a), String(a.summary)),
     set_lock: async (a, ctx) => edit(ctx, opsFor('set_lock', a), str(a.summary) ?? `${a.locked ? 'Lock' : 'Unlock'} ${String(a.ref)}`),
+
+    // build
+    find_footprint: async ({ text, limit }) => {
+      const ids = searchFootprints(deps.dir, String(text), num(limit) ?? 20);
+      return { footprints: ids.map((id) => ({ id })), ...(ids.length ? {} : { note: 'Nothing matched every word; try fewer or shorter words, e.g. "SOT-23" or "0402".' }) };
+    },
+    get_footprint: async ({ id }) => {
+      try { return footprintInfo(deps.dir, String(id)); } catch (e) { throw new HttpError((e as { status?: number }).status ?? 400, (e as Error).message); }
+    },
+    add_parts: async ({ parts, w_mm, h_mm, summary }, ctx) => {
+      const specs = (parts as PartSpec[]);
+      const { parts: found, missing } = resolveParts(deps.dir, specs);
+      if (missing.length) throw new HttpError(400, `${missing.join('; ')}. Nothing was added; find_footprint finds the right ids.`);
+      let ops: Op[];
+      try { ops = partOps(board(), found, { ...(num(w_mm) ? { w_mm: num(w_mm) } : {}), ...(num(h_mm) ? { h_mm: num(h_mm) } : {}) }); }
+      catch (e) { throw new HttpError((e as { status?: number }).status ?? 400, (e as Error).message); }
+      const nets = new Set(found.flatMap((p) => Object.values(p.pins)));
+      return edit(ctx, ops, str(summary) ?? `Add ${found.length} part${found.length === 1 ? '' : 's'} on ${nets.size} net${nets.size === 1 ? '' : 's'}`);
+    },
+    set_outline: async ({ w_mm, h_mm, summary }, ctx) => {
+      const b = board();
+      const xs = b.outline.flatMap((q) => [q.a[0], q.b[0]]);
+      const ys = b.outline.flatMap((q) => [q.a[1], q.b[1]]);
+      const [x0, y0] = xs.length ? [Math.min(...xs), Math.min(...ys)] : [100, 100];
+      return edit(ctx, [{ kind: 'set_outline', x0_mm: x0, y0_mm: y0, x1_mm: x0 + Number(w_mm), y1_mm: y0 + Number(h_mm) }], str(summary) ?? `Outline ${Number(w_mm)} × ${Number(h_mm)} mm`);
+    },
+    undo: async ({ id }, ctx) => {
+      try {
+        const c = await project.undo(ctx.author, String(id));
+        return { ...c, address: `change:${c.id}`, note: 'Undone as a new change. Checks re-run on their own.' };
+      } catch (e) { const m = (e as Error).message; throw new HttpError(/^no change /.test(m) ? 404 : 400, m); }
+    },
 
     // checks
     get_evidence: async ({ check }) => {

@@ -41,3 +41,16 @@ describe('decide', () => {
     expect(decide(agent, [{ kind: 'set_marks', tag: 't', layer: 'Eco1.User', rects: [] }], 'watch', board)).toBe('propose');
   });
 });
+
+describe('autopilot', () => {
+  it('applies an agent part move when the person gave it autopilot, in watch mode', () => {
+    expect(decide(agent, [move], 'watch', board, { autopilot: true })).toBe('apply');
+  });
+  it('still proposes after the person takes over, or on a locked part', () => {
+    expect(decide(agent, [move], 'takeover', board, { autopilot: true })).toBe('propose');
+    expect(decide(agent, [move], 'watch', lockedBoard, { autopilot: true })).toBe('propose');
+  });
+  it('proposes new parts and a new outline without autopilot', () => {
+    expect(decide(agent, [{ kind: 'set_outline', x0_mm: 0, y0_mm: 0, x1_mm: 10, y1_mm: 10 }], 'watch', board)).toBe('propose');
+  });
+});

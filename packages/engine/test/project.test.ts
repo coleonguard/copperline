@@ -87,3 +87,33 @@ describe('Project', () => {
     expect(events).toEqual(['change', 'board']);
   });
 });
+
+describe('undo', () => {
+  it('takes back an applied change as a new commit, and the board returns to what it was', async () => {
+    const before = u6().x_mm;
+    const moved = await project.submit({ kind: 'person' }, [moveU6()], 'Move U6 right');
+    const undone = await project.undo({ kind: 'person' }, moved.id);
+    expect(undone.state).toBe('applied');
+    expect(undone.undoes).toBe(moved.id);
+    expect(undone.summary).toBe('Undo: Move U6 right');
+    expect(u6().x_mm).toBeCloseTo(before, 6);
+    expect(git(dir, 'status', '--porcelain')).toBe('');
+    expect(project.history().find((c) => c.id === moved.id)!.undone_by).toBe(undone.id);
+  });
+  it('undoes an older change while keeping the ones after it', async () => {
+    const before = u6().x_mm;
+    const moved = await project.submit({ kind: 'person' }, [moveU6()], 'Move U6 right');
+    const c7 = project.board().footprints.find((f) => f.ref === 'C7')!;
+    await project.submit({ kind: 'person' }, [{ kind: 'move_part', ref: 'C7', x_mm: c7.x_mm, y_mm: c7.y_mm + 1, rot_deg: c7.rot_deg }], 'Move C7 down');
+    await project.undo({ kind: 'person' }, moved.id);
+    expect(u6().x_mm).toBeCloseTo(before, 6);
+    expect(project.board().footprints.find((f) => f.ref === 'C7')!.y_mm).toBeCloseTo(c7.y_mm + 1, 6);
+  });
+  it('refuses to undo a proposal or a change already undone', async () => {
+    const p = await project.submit(agent, [moveU6()], 'Give U6 more room');
+    await expect(project.undo({ kind: 'person' }, p.id)).rejects.toThrow(/not applied/);
+    const moved = await project.submit({ kind: 'person' }, [moveU6()], 'Move U6 right');
+    await project.undo({ kind: 'person' }, moved.id);
+    await expect(project.undo({ kind: 'person' }, moved.id)).rejects.toThrow(/already undone/);
+  });
+});

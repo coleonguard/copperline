@@ -1,16 +1,17 @@
 import type { z } from 'zod';
 
 /** What a session may do. Reading is always allowed. */
-export const PERMISSIONS = ['read', 'talk', 'view', 'see_my_view', 'propose', 'apply', 'run', 'network', 'export'] as const;
+export const PERMISSIONS = ['read', 'talk', 'view', 'see_my_view', 'propose', 'apply', 'run', 'network', 'export', 'autopilot'] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 /** A new agent session: today's Watch behaviour (track edits apply, part moves are proposals); no network, no export. */
 export const DEFAULT_GRANTS: Permission[] = ['read', 'talk', 'view', 'see_my_view', 'propose', 'apply', 'run'];
 /** The bubbles the person picks from; each includes the one before. "Custom" is anything else. */
-export const PRESETS: { id: 'look' | 'suggest' | 'edit' | 'full'; label: string; help: string; grants: Permission[] }[] = [
+export const PRESETS: { id: 'look' | 'suggest' | 'edit' | 'full' | 'auto'; label: string; help: string; grants: Permission[] }[] = [
   { id: 'look', label: 'Look', help: 'Reads the design and talks with you. Changes nothing.', grants: ['read', 'talk', 'view', 'see_my_view'] },
   { id: 'suggest', label: 'Suggest', help: 'Also runs checks and proposes changes for you to accept.', grants: ['read', 'talk', 'view', 'see_my_view', 'propose', 'run'] },
   { id: 'edit', label: 'Edit', help: 'Also applies track edits directly. Part moves stay proposals.', grants: ['read', 'talk', 'view', 'see_my_view', 'propose', 'run', 'apply'] },
-  { id: 'full', label: 'Full', help: 'Also reaches the network (stock, 3D models) and writes the fab package.', grants: [...PERMISSIONS] },
+  { id: 'full', label: 'Full', help: 'Also reaches the network (stock, 3D models) and writes the fab package.', grants: PERMISSIONS.filter((p) => p !== 'autopilot') },
+  { id: 'auto', label: 'Autopilot', help: 'Also applies everything it does without waiting for you: new parts, placement, routing. Every change is still a commit you can undo, and taking over stops it.', grants: [...PERMISSIONS] },
 ];
 /** The preset these grants are exactly, or null for a custom set. */
 export function presetOf(grants: readonly Permission[]): (typeof PRESETS)[number]['id'] | null {
@@ -27,6 +28,7 @@ export const PERMISSION_HELP: Record<Permission, string> = {
   run: 'run checks and previews',
   network: 'reach the network: JLCPCB stock, 3D models',
   export: 'write the fabrication package',
+  autopilot: 'apply its own part moves, new parts and layout results without waiting for you (Watch mode only); every change is a commit you can undo',
 };
 
 /**

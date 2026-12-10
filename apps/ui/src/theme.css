@@ -322,3 +322,12 @@ span.chip { cursor: default; } span.chip:hover { color: #7D828A; border-color: #
 .job-score { display: flex; flex-wrap: wrap; gap: 4px 10px; font: 12px 'JetBrains Mono', monospace; color: var(--text); }
 .job-note { margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .job-detail { padding: 4px 0 2px 18px; display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+
+.run-sep { height: 1px; background: #1F2226; margin: 4px 0; }
+.run-item .hidden-file { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+label.run-item { position: relative; cursor: pointer; display: block; }
+.run-form { display: flex; align-items: center; gap: 6px; padding: 6px 10px; }
+.run-form input { width: 48px; background: #0E1012; border: 1px solid #2A2D31; color: #ECECEC; border-radius: 6px; padding: 4px 6px; font: inherit; font-variant-numeric: tabular-nums; }
+.run-form .tb { margin-left: auto; white-space: nowrap; }
+.undo-btn { background: none; border: 0; color: #9A9EA5; font: inherit; cursor: pointer; padding: 0; text-decoration: underline; text-decoration-color: #3A3D42; }
+.undo-btn:hover { color: #ECECEC; }

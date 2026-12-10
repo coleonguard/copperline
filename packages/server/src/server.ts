@@ -177,7 +177,8 @@ export async function startServer(opts: ServerOptions): Promise<Running> {
   const snapshots = new Snapshots(opts.dir, () => url, token);
   const layout = new LayoutJobs({
     dir: opts.dir, pcbFile: () => project.pcbFile,
-    submit: (author, ops, summary) => project.submit(author, ops, summary, { propose: true }),
+    // A job ends as a proposal, unless the agent that started it has autopilot (then it applies, like its other edits).
+    submit: (author, ops, summary, o) => project.submit(author, ops, summary, o?.autopilot ? { autopilot: true } : { propose: true }),
     judge: async (ops) => {
       if (!checks.some((c) => c.id === 'drc')) return undefined;
       const r = await preview(opts.dir, project.pcbFile, ops, checks, await currentEvidence(opts.dir, checks, store), ['drc']);

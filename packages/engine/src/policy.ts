@@ -26,6 +26,8 @@ export function touchesLocked(op: Op, board: Board): boolean {
     case 'move_ref_text':
       return locked.some((f) => f.ref === op.ref);
     case 'set_marks':
+    case 'add_part':
+    case 'set_outline':
       return false;
   }
 }
@@ -34,9 +36,13 @@ export function touchesLocked(op: Op, board: Board): boolean {
  * The auto-apply policy for milestone 1: the person's edits apply; the agent's part moves and lock changes
  * are always proposals; its track edits apply in Watch unless the person took over or they touch a locked part.
  */
-export function decide(author: Author, ops: Op[], mode: Mode, board: Board): 'apply' | 'propose' {
+export function decide(author: Author, ops: Op[], mode: Mode, board: Board, opts: { autopilot?: boolean } = {}): 'apply' | 'propose' {
   if (author.kind !== 'agent') return 'apply';
   if (mode === 'takeover') return 'propose';
+  if (ops.some((op) => touchesLocked(op, board))) return 'propose';
+  // Autopilot: the person let this agent apply everything it does (every change is still a commit they can undo).
+  if (opts.autopilot) return 'apply';
+  if (ops.some((op) => op.kind === 'add_part' || op.kind === 'set_outline')) return 'propose';
   if (ops.some((op) => op.kind === 'move_part' || op.kind === 'set_lock' || op.kind === 'move_ref_text' || op.kind === 'set_marks')) return 'propose';
   if (ops.some((op) => touchesLocked(op, board))) return 'propose';
   return 'apply';

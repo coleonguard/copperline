@@ -56,6 +56,9 @@ export const api = {
   runLayout: (kind: LayoutJob['kind'], args: Record<string, unknown>) =>
     act<LayoutJob>({ place: 'place', route: 'route', repair: 'repair_routes', silk: 'clean_silk', marks: 'draw_marks' }[kind], args),
   stopLayout: (id: string) => act<LayoutJob>('stop_layout_job', { job: id }),
+  /** Build the board itself: put parts on it from a netlist, or size its outline. */
+  build: (action: 'add_parts' | 'set_outline', args: Record<string, unknown>) => act<Change>(action, args),
+  undo: (id: string) => act<Change>('undo', { id }),
   refreshStock: () => act<{ parts: number; missing: string[]; checked: string }>('refresh_stock'),
   reportView: (context: ScreenContext) => act('report_view', { context }),
   // Files, not capabilities: pictures and models the views draw.
