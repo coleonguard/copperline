@@ -58,7 +58,19 @@ function dashed(g: Graphics, a: Pt, b: Pt, dash: number, gap: number): void {
 }
 
 interface FpView { root: Container; pads: Map<string, Graphics>; fp: Footprint }
-interface Tween { t0: number; delay?: number; dur: number; ease: (t: number) => number; step: (p: number) => void; done?: () => void }
+/** One running animation. `owner` is what it draws on: once that is destroyed (the board redrew), it ends unrun. */
+export interface Tween { t0: number; delay?: number; dur: number; ease: (t: number) => number; step: (p: number) => void; done?: () => void; owner?: { destroyed: boolean } }
+
+/** Advance every animation to `now`; returns the ones still running. */
+export function stepTweens(tweens: Tween[], now: number): Tween[] {
+  return tweens.filter((t) => {
+    if (t.owner?.destroyed) return false;
+    const p = Math.max(0, Math.min(1, (now - t.t0) / t.dur));
+    t.step(t.ease(p));
+    if (p >= 1) { t.done?.(); return false; }
+    return true;
+  });
+}
 export interface FocusMark { note: string; ref?: string; x_mm?: number; y_mm?: number; at_ms: number }
 
 export class BoardScene {
@@ -632,21 +644,14 @@ export class BoardScene {
 
   // ---- motion --------------------------------------------------------------------------------------
 
-  private tween(dur: number, ease: (t: number) => number, step: (p: number) => void, done?: () => void, delay = 0): void {
+  private tween(dur: number, ease: (t: number) => number, step: (p: number) => void, done?: () => void, delay = 0, owner?: { destroyed: boolean }): void {
     if (this.reducedMotion) { step(1); done?.(); return; }
-    this.tweens.push({ t0: performance.now() + delay, dur, ease, step, ...(done ? { done } : {}) });
+    this.tweens.push({ t0: performance.now() + delay, dur, ease, step, ...(done ? { done } : {}), ...(owner ? { owner } : {}) });
     step(0);
   }
 
   private tick(): void {
-    if (!this.tweens.length) return;
-    const now = performance.now();
-    this.tweens = this.tweens.filter((t) => {
-      const p = Math.max(0, Math.min(1, (now - t.t0) / t.dur));
-      t.step(t.ease(p));
-      if (p >= 1) { t.done?.(); return false; }
-      return true;
-    });
+    if (this.tweens.length) this.tweens = stepTweens(this.tweens, performance.now());
   }
 
   private animateChange(prev: Board, next: Board): void {
@@ -660,7 +665,7 @@ export class BoardScene {
       this.tween(1100, GLIDE, (p) => {
         v.root.position.set(fx + (tx - fx) * p, fy + (ty - fy) * p);
         v.root.rotation = -(fr + turn * p) * deg;
-      });
+      }, undefined, 0, v.root);
     }
     const delays = routeDelays(d.added);
     for (const t of d.added) this.drawIn(t, delays.get(t.uuid) ?? 0);
@@ -671,14 +676,13 @@ export class BoardScene {
     const layer = this.copper.get(t.layer);
     if (!layer) return;
     const g = new Graphics();
-    layer.addChild(g);
     // Hide the track in the static layer graphics by drawing over it with the board colour first.
     const mask = new Graphics().moveTo(t.x1_mm, t.y1_mm).lineTo(t.x2_mm, t.y2_mm).stroke({ width: t.width_mm + 0.02, color: C.board, cap: 'round' });
     layer.addChild(mask);
     layer.addChild(g);
     this.tween(delay ? 420 : 1200, SETTLE, (p) => {
       g.clear().moveTo(t.x1_mm, t.y1_mm).lineTo(t.x1_mm + (t.x2_mm - t.x1_mm) * p, t.y1_mm + (t.y2_mm - t.y1_mm) * p).stroke({ width: t.width_mm, color: lighten(layerTint(t.layer), 0.35 * (1 - p)), cap: 'round' });
-    }, () => { mask.destroy(); }, delay);
+    }, () => { mask.destroy(); }, delay, g);
   }
 
   private fadeOut(t: Track): void {
@@ -686,7 +690,7 @@ export class BoardScene {
     if (!layer) return;
     const g = new Graphics().moveTo(t.x1_mm, t.y1_mm).lineTo(t.x2_mm, t.y2_mm).stroke({ width: t.width_mm, color: layerTint(t.layer), cap: 'round' });
     layer.addChild(g);
-    this.tween(400, SETTLE, (p) => { g.alpha = 1 - p; }, () => g.destroy());
+    this.tween(400, SETTLE, (p) => { g.alpha = 1 - p; }, () => g.destroy(), 0, g);
   }
 }
 
