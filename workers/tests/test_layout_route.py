@@ -190,6 +190,13 @@ class Route(unittest.TestCase):
         _, vias = path_items(g, [(i - 5, j, "F.Cu"), (i, j, "F.Cu"), (i, j, "B.Cu"), (i + 5, j, "B.Cu")], "A", (9.5, 5.0, ["F.Cu"]), (10.5, 5.0, ["B.Cu"]))
         self.assertEqual(vias, [])
 
+    def test_a_via_keeps_clear_of_a_big_hole_more_than_a_millimetre_away(self):
+        g = Grid(two_resistors(), {**S, "hole_to_hole_mm": 0.5}, ["A", "B"], set(), set())
+        g.add_hole(9.95, 5.0, 2.0, None)  # a connector's 2 mm mounting peg
+        # Edges must be 0.5 mm apart: centres closer than (2.0 + 0.3) / 2 + 0.5 = 1.65 mm are too close.
+        self.assertFalse(g.via_fits(*g.cell(11.5, 5.0), g.net_id["A"]))
+        self.assertTrue(g.via_fits(*g.cell(11.7, 5.0), g.net_id["A"]))
+
     def test_same_input_same_result(self):
         b = two_resistors()
         self.assertEqual(run("route.py", {"board": b, "settings": S})[1]["ops"], run("route.py", {"board": b, "settings": S})[1]["ops"])

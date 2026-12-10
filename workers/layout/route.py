@@ -157,6 +157,7 @@ class Grid:
     # ---- search ------------------------------------------------------------------------------------
     def add_hole(self, x, y, drill, net):
         self.holes.setdefault((int(x), int(y)), []).append((x, y, drill, net))
+        self.max_drill = max(getattr(self, "max_drill", 0.0), drill)
 
     def via_at(self, x, y, net) -> bool:
         return any(abs(hx - x) < 1e-6 and abs(hy - y) < 1e-6 and hn == net for hx, hy, _, hn in self.holes.get((int(x), int(y)), []))
@@ -167,8 +168,10 @@ class Grid:
         x, y = self.xy(i, j)
         gap = self.s.get("hole_to_hole_mm", 0.25)
         net = self.nets[nid - 1] if 0 < nid <= len(self.nets) else None
-        for bx in (int(x) - 1, int(x), int(x) + 1):
-            for by in (int(y) - 1, int(y), int(y) + 1):
+        # Holes sit in 1 mm buckets: look as far out as the biggest hole on the board can conflict.
+        r = math.ceil((getattr(self, "max_drill", 0.0) + self.s["drill_mm"]) / 2 + gap)
+        for bx in range(int(x) - r, int(x) + r + 1):
+            for by in range(int(y) - r, int(y) + r + 1):
                 for hx, hy, hd, hn in self.holes.get((bx, by), ()):
                     d = math.hypot(hx - x, hy - y)
                     if d < 1e-6:
