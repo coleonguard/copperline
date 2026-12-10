@@ -7,14 +7,14 @@ import { ROOT, serveFixture } from './serve';
 const SHOTS = join(ROOT, 'docs/design/milestone-1.6');
 mkdirSync(SHOTS, { recursive: true });
 let studio: Awaited<ReturnType<typeof serveFixture>>;
-test.beforeAll(async () => { studio = await serveFixture(4398); });
+test.beforeAll(async () => { studio = await serveFixture(4396); });
 test.afterAll(() => studio?.close());
 const shot = (page: Page, name: string) => page.waitForTimeout(900).then(() => page.screenshot({ path: join(SHOTS, `${name}.png`) }));
 const marks = (page: Page) => page.locator('.board-canvas').getAttribute('data-marks').then(Number);
 
 test('results as pictures, on the board, and the board in 3D', async ({ page }) => {
   test.setTimeout(240_000);
-  await page.goto(`${studio.url}/?token=${studio.token}`);
+  await page.goto(`${studio.url}${studio.page}?token=${studio.token}`);
   await expect(page.locator('.board-canvas[data-ready="true"]')).toBeAttached();
   await expect(page.locator('.cell', { hasText: 'Stock' }).locator('.verdict')).toHaveText(/pass/, { timeout: 60_000 });
   await expect(page.locator('.cell', { hasText: 'SPICE' }).locator('.verdict')).toHaveText(/pass/, { timeout: 60_000 });

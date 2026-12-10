@@ -77,6 +77,12 @@ describe('a studio with projects', () => {
     expect(await which('/api/read/board_summary', b)).toBe('sensor');
     // whoami says where.
     expect((await post('/api/read/whoami', {}, a)).body.board).toMatchObject({ project: { id: 'kit' }, board: { id: 'display' } });
+    // Two apps on the shared default session (copperline mcp without a token of its own) choose separately.
+    const shared = s.agentToken;
+    const as = (name: string) => ({ 'x-copperline-agent': name });
+    await post('/api/read/use_board', { project: 'kit', board: 'display' }, shared, as('cursor'));
+    expect((await post('/api/read/board_summary', {}, shared, as('cursor'))).body.project).toBe('Display');
+    expect((await post('/api/read/board_summary', {}, shared, as('codex'))).body.project).toBe('sensor');
     // list_projects says which board the caller is on.
     expect((await post('/api/read/list_projects', {}, a)).body.you).toBe('kit/display');
   }, 60_000);
@@ -106,6 +112,12 @@ describe('a studio with projects', () => {
     expect(existsSync(join(other.body.project.dir, 'README.md'))).toBe(true);
     expect(((await (await get('/api/workspace', s.token)).json()) as any).projects.map((p: any) => p.id)).toEqual([id]);
   }, 60_000);
+
+  it('shows an agent as connected on its board from its first call, even a whoami', async () => {
+    s = await startServer({ dir: await tempProject(), home: home(), runOnStart: false, checks: [] });
+    await post('/api/read/whoami', {}, s.agentToken, { 'x-copperline-agent': 'Claude Code' });
+    expect((await post('/api/read/state', {}, s.token)).body.agents.map((a: { name: string }) => a.name)).toEqual(['Claude Code']);
+  });
 
   it('needs the token for every workspace route', async () => {
     s = await startServer({ home: home(), runOnStart: false, checks: [] });

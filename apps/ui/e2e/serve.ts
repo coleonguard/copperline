@@ -25,6 +25,8 @@ export async function serveFixture(port: number) {
   const u = new URL(line);
   const token = u.searchParams.get('token')!;
   const url = u.origin;
+  /** The board's page, as the printed link gives it (/p/<project>/<board>); / is the dashboard. */
+  const page = u.pathname;
   const agentToken = (JSON.parse(readFileSync(join(home, 'session.json'), 'utf8')) as { agent_token: string }).agent_token;
   const call = (path: string, body?: unknown, as?: string) => fetch(url + path, {
     method: body === undefined ? 'GET' : 'POST',
@@ -35,7 +37,14 @@ export async function serveFixture(port: number) {
   const read = (name: string, args: unknown = {}, as?: string) => call(`/api/read/${name}`, args, as);
   const act = (name: string, args: unknown = {}, as?: string) => call(`/api/do/${name}`, args, as);
   return {
-    dir, url, token, agentToken, git, call, read, act,
-    close: () => { server.kill(); rmSync(dir, { recursive: true, force: true }); rmSync(home, { recursive: true, force: true }); },
+    dir, url, page, token, agentToken, git, call, read, act,
+    /** Stop the studio and wait for it to exit, so the next spec can take the port. */
+    close: async () => {
+      const gone = new Promise<void>((ok) => { if (server.exitCode !== null) ok(); else server.once('exit', () => ok()); });
+      server.kill();
+      await gone;
+      rmSync(dir, { recursive: true, force: true });
+      rmSync(home, { recursive: true, force: true });
+    },
   };
 }

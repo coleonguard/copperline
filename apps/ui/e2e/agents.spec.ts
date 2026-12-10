@@ -14,7 +14,7 @@ const AGENT = 'Claude Code';
 
 test('an agent shows the person things, and the person connects a second agent', async ({ page }) => {
   page.on('dialog', (d) => void d.accept());
-  await page.goto(`${studio.url}/?token=${studio.token}`);
+  await page.goto(`${studio.url}${studio.page}?token=${studio.token}`);
   await expect(page.locator('.board-canvas[data-ready="true"]')).toBeAttached();
 
   // Presence: the agent shows up by name once it calls anything.

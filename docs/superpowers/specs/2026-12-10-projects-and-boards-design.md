@@ -26,7 +26,7 @@ Two kinds of data, kept apart on purpose:
 | Data | Authority | Local | Hosted (next) |
 |---|---|---|---|
 | Design files, history, threads, evidence | the git repository | a folder on disk | a git checkout on the server's volume (Railway), pushed to the person's remote |
-| The directory: which projects exist, names, descriptions, where each lives, last opened, pinned | the **workspace store** | `<home>/workspace.json` (0600, atomic writes) | Supabase Postgres (`projects`, `boards` tables, row-level security by owner) |
+| The directory: which projects exist, names, descriptions, where each lives, last opened, pinned | the **workspace store** | `<home>/workspace.json` (0600, atomic writes) | Supabase Postgres (`projects` and `board_visits` tables, row-level security by owner; boards themselves are found in the files, not stored) |
 | Board summaries for the dashboard (parts, size, check verdicts, last change) | derived from the repository, never stored as truth | computed on request, cached in memory by file times | the same, or cached in a column |
 | Thumbnails | derived (an SVG drawn from the board) | drawn on request | the same, or Supabase Storage |
 
@@ -106,3 +106,28 @@ Projects  4 projects · 7 boards
 Postgres driver for `WorkspaceStore` (schema ready); Supabase auth replacing the launch token; binding
 beyond 127.0.0.1 behind TLS; `git` project sources cloned onto a Railway volume and pushed back; per-user
 workspaces; storage of exports and thumbnails in Supabase Storage; a Dockerfile with KiCad for Railway.
+
+## Built (2026-12-10)
+
+- `@copperline/workspace`: `WorkspaceStore` with the file driver and `test/contract.ts`, the suite every driver
+  must pass; board discovery, dashboard summaries and SVG thumbnails.
+- Engine: a board in a subfolder keeps to its folder (uncommitted edits, commits made elsewhere, undo, watching),
+  less boards nested in it. The footprint library table is committed with the change that needs it.
+- Server: board hosts (at most 8 open, the least recently used idle one closes first) inside one studio.
+  `/api/p/<project>/<board>/...` per board; `/api/read|do/<name>` goes to the caller's board (an agent's
+  `use_board` choice, per session and per app on the shared session; else the person's open board).
+  Capabilities `list_projects`, `use_board`, `create_project`, `create_board` (agents and the person),
+  `add_project`, `update_project`, `remove_project` (the person only).
+- UI: the dashboard at `/` and boards at `/p/<project>/<board>` with a breadcrumb and board switcher.
+- CLI: `copperline serve` with no folder opens the dashboard.
+- `docs/design/projects/schema.sql`: Postgres tables and row-level security for the Supabase driver.
+
+Calls made without the owner (overnight): one repository per project, boards discovered not stored; new
+projects in `~/Copperline/<slug>` (or `$COPPERLINE_PROJECTS`); moving between pages is a full page load (no
+client router); a board card shows a verdict only for boards the studio has open and has checked since the last
+change; agents may create projects and boards (they need `apply`) but only the person adds or forgets them.
+
+Left for the hosted step: the Postgres driver (run the contract suite against a Supabase project), Supabase
+auth turning a JWT into the owner, listening beyond 127.0.0.1 behind TLS on Railway, `git` sources cloned to
+a Railway volume, thumbnails in Supabase Storage if drawing on request proves slow, and a Docker image with
+KiCad and the Python workers.

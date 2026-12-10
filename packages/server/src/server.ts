@@ -181,7 +181,8 @@ export async function startServer(opts: ServerOptions): Promise<Running> {
     const grants: Permission[] = p.kind === 'person' ? ['read', 'talk', 'view', 'see_my_view', 'propose', 'apply', 'run', 'network', 'export'] : p.session.grants;
     return { principal: p, author, grants };
   };
-  const callerKey = (who: Principal): string => (who.kind === 'agent' ? `s:${who.session.id}` : 'person');
+  // Per session, and per app on the shared default session (each names itself), so their board choices stay apart.
+  const callerKey = (who: Principal): string => (who.kind === 'agent' ? `s:${who.session.id}:${who.name}` : 'person');
 
   /** The board a call without one in its path goes to. */
   const currentBoard = async (req: IncomingMessage, who: Principal): Promise<BoardHost> => {

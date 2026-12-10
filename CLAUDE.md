@@ -1,13 +1,15 @@
 # Working on Copperline
 
 A local studio where a person and an AI agent design circuit boards together. Read
-`docs/superpowers/specs/2026-12-09-copperline-design.md` before changing architecture.
+`docs/superpowers/specs/2026-12-09-copperline-design.md` before changing architecture, and
+`docs/superpowers/specs/2026-12-10-projects-and-boards-design.md` before touching projects, boards or storage.
 
 ## Commands
 - `pnpm install`, `pnpm test`, `pnpm typecheck`, `pnpm build`
 - `python3 -m unittest discover workers/tests`
 - `pnpm -F ui e2e` (Playwright; needs `pnpm build` first)
-- `node packages/cli/dist/cli.js serve <project dir>` runs the studio locally.
+- `node packages/cli/dist/cli.js serve [<project dir>]` runs the studio locally (no folder: the dashboard).
+  `COPPERLINE_HOME` and `COPPERLINE_PROJECTS` move its home and new-project folder (use them for trials).
 
 ## Rules
 - Local only: the server binds 127.0.0.1 and every request needs the per-launch token.
@@ -24,3 +26,8 @@ A local studio where a person and an AI agent design circuit boards together. Re
 - Python workers stay 3.9-compatible and print one JSON object on stdout.
 - `KICAD_CLI` overrides the default `~/Applications/KiCad/KiCad.app/Contents/MacOS/kicad-cli`.
 - Never commit secrets. Placement/routing search never runs in CI.
+- Projects: a project is a git repository; boards are discovered from its files, never stored. A board's engine
+  touches only its own folder (less nested boards). The workspace directory goes through `WorkspaceStore`
+  (owner-keyed, async); every driver passes `packages/workspace/test/contract.ts`. Never make the directory
+  the source of design data: the files and git are.
+- The UI reaches the studio only through declared capabilities in `api.ts` (a test enforces it).

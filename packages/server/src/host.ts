@@ -189,8 +189,9 @@ export async function openBoardHost(o: HostOptions): Promise<BoardHost> {
     dir: o.dir, project, clients,
     invoke: async (name, kind, args, ctx) => {
       const who = ctx.principal;
+      // Any call from an agent, listening ones included, shows it as present on this board.
+      if (who.kind === 'agent') presence.seen(who.name, undefined, who.session.id);
       if (who.kind !== 'agent' || LISTEN_CALLS.has(name)) return handlers[name]!(args, ctx);
-      presence.seen(who.name, undefined, who.session.id);
       const started_ms = Date.now();
       const base: ToolCall = { id: `t${++callSeq}`, agent: who.name, name, kind, state: 'running', started_ms, ...callTarget(args) };
       noteTool(base);

@@ -44,7 +44,7 @@ test('comment on a part, choose the agent’s fix, chat, open results, export fo
     while (!stop) c = ((await studio.read('wait_for_activity', { after: c, timeout_s: 20 }, AGENT).catch(() => ({ next_after: c }))) as { next_after: number }).next_after;
   })();
 
-  await page.goto(`${studio.url}/?token=${studio.token}`);
+  await page.goto(`${studio.url}${studio.page}?token=${studio.token}`);
   await expect(page.locator('.board-canvas[data-ready="true"]')).toBeAttached();
   await expect(page.locator('.cell', { hasText: 'DRC' }).locator('.verdict')).toHaveText(/pass/);
   await expect(page.locator('.topbar')).toContainText('listening');

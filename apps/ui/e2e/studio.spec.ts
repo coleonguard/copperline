@@ -8,7 +8,7 @@ test.beforeAll(async () => { studio = await serveFixture(4398); });
 test.afterAll(() => studio?.close());
 
 test('an agent proposal is reviewed, accepted and committed', async ({ page }) => {
-  await page.goto(`${studio.url}/?token=${studio.token}`);
+  await page.goto(`${studio.url}${studio.page}?token=${studio.token}`);
   await expect(page.locator('.board-canvas[data-ready="true"]')).toBeAttached();
   const drc = page.locator('.cell', { hasText: 'DRC' });
   await expect(drc.locator('.verdict')).toHaveText(/pass/);

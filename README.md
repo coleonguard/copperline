@@ -119,9 +119,39 @@ pnpm build
 node packages/cli/dist/cli.js serve path/to/your/kicad-project --open
 ```
 
+Or run it without a folder to open the dashboard of all your projects:
+
+```bash
+node packages/cli/dist/cli.js serve --open
+```
+
 The server listens on 127.0.0.1 only and prints a link with a per-launch token. It writes the URL,
 that token and a default agent token to `~/.copperline/session.json` (mode 0600), which is how the
 MCP server finds the studio.
+
+### Projects and boards
+
+A **project** is one git repository holding one or more **boards** (a board is a folder with one
+`.kicad_pcb`, at any depth: `boards/sensor/`, `hardware/hub/rev-a/`, or the repository's root). The
+dashboard at `/` lists every project with its boards: a drawn thumbnail, parts, layers, size, the last
+commit, and ERC, DRC and stock. A verdict shows only for a board the studio has checked since its last
+change; anything else shows as unknown. Each board opens at `/p/<project>/<board>`, with a switcher to the
+project's other boards.
+
+- **New project** makes a git repository in `~/Copperline/<name>` (or `$COPPERLINE_PROJECTS`) with a README,
+  a `.gitignore` and a first, empty board in `boards/<name>/`. **New board** adds another to `boards/`.
+  **Add folder** adds a folder you already have; its boards are found in it.
+- Each board commits only its own files, so two boards of a repository can be worked on at once (by you and
+  agents) without their changes counting as each other's outside edits.
+- The directory (names, descriptions, where each project lives, what you opened) is in
+  `~/.copperline/workspace.json`. Forgetting a project never touches its files.
+- Agents use `list_projects`, then `use_board` to pick the board their calls go to; `create_project` and
+  `create_board` make new ones. Only you add or forget projects.
+
+The directory sits behind an interface (`WorkspaceStore` in `packages/workspace`) with a contract test suite,
+so a Supabase Postgres driver can replace the file (`docs/design/projects/schema.sql` has the tables and
+row-level security). `COPPERLINE_STORE` picks the driver; only `file` exists today. The design is in
+`docs/superpowers/specs/2026-12-10-projects-and-boards-design.md`.
 
 ### Connecting an agent
 
@@ -228,6 +258,9 @@ results drawer and the JLCPCB export, and saves the screenshots in `docs/design/
   free-space field with no steel door or enclosure. The bench decides. The thermal map is computed at
   0.3 mm and drawn at 0.6 mm.
 - Board marks come from name matching. A result whose text names no part or net marks nothing.
+- The workspace directory has only its file driver. The Supabase schema has not been applied to a database
+  yet, and the studio does not run hosted (Railway): it serves 127.0.0.1 with a per-launch token, opens local
+  folders only, and has no sign-in.
 - macOS is the only platform tried so far.
 
 ## Licence
