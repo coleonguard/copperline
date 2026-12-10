@@ -16,7 +16,28 @@ def overlap(a, b):
     return min(a[2], b[2]) > max(a[0], b[0]) and min(a[3], b[3]) > max(a[1], b[1])
 
 
+def two_big_one_connector():
+    # Two 8 x 5 mm parts that cannot both fit on the top of a 16 x 8 mm board, and a through-hole connector.
+    u = lambda r, x: part(r, x, 4, [pad(1, "A", x - 3, 4), pad(2, "B", x + 3, 4)], w=8, h=5)
+    j = part("J1", 13, 4, [pad(1, "A", 12.5, 4, layers=("F.Cu", "B.Cu"), drill=0.8), pad(2, "B", 13.5, 4, layers=("F.Cu", "B.Cu"), drill=0.8)], w=3, h=3)
+    return board([u("U1", 5), u("U2", 7), j], size=(16, 8))
+
+
 class Place(unittest.TestCase):
+    def test_with_both_sides_allowed_a_part_that_has_no_room_on_top_goes_to_the_bottom(self):
+        _, res = run("place.py", {"board": two_big_one_connector(), "settings": {"iterations": 4000, "sides": "both"}, "seed": 2})
+        self.assertEqual(res["score"]["overlap_mm2"], 0)
+        side = {o["ref"]: o.get("side") for o in res["ops"] if o["kind"] == "move_part"}
+        self.assertEqual(sorted(r for r in ("U1", "U2") if side.get(r) == "bottom"), ["U1"] if side.get("U1") == "bottom" else ["U2"])
+        self.assertNotEqual(side.get("J1"), "bottom")  # through-hole: it is on both sides, and never flips
+        self.assertIn("on the bottom", res["summary"])
+
+    def test_top_only_by_default(self):
+        _, res = run("place.py", {"board": two_big_one_connector(), "settings": {"iterations": 4000}, "seed": 2})
+        self.assertFalse(any("side" in o for o in res["ops"]))
+        self.assertGreater(res["score"]["overlap_mm2"], 0)
+
+
     def test_pulls_parts_to_what_they_connect_to_streams_positions_and_ends_legal(self):
         b = scattered()
         frames, res = run("place.py", {"board": b, "settings": {"iterations": 6000}, "seed": 3})

@@ -18,7 +18,7 @@ export const button = z.object({
   action: z.string().optional().describe('a design or view action name, e.g. move_part or open_check'),
   args: z.record(z.string(), z.unknown()).optional().describe("that action's arguments"),
   // Older form, still accepted.
-  move_part: z.object({ ref: z.string(), x_mm: mm, y_mm: mm, rot_deg: z.number() }).optional(),
+  move_part: z.object({ ref: z.string(), x_mm: mm, y_mm: mm, rot_deg: z.number(), side: z.enum(['top', 'bottom']).optional() }).optional(),
   add_track: z.object(track).optional(),
   delete_track: z.object({ uuid: z.string() }).optional(),
   set_lock: z.object({ ref: z.string(), locked: z.boolean() }).optional(),
@@ -49,7 +49,7 @@ export const board = defineFeature({
       input: { text: z.string().min(1), limit: z.number().int().positive().max(100).optional() }, example: { text: 'VSYS' }, permission: 'read', kind: 'read', who: 'both' },
     { name: 'state', doc: 'Everything the studio shows, for its own page: board, mode, history, threads, results.', input: {}, example: {},
       permission: 'read', kind: 'read', who: 'person' },
-    { name: 'move_part', doc: 'Move and/or rotate a part.', input: { ref: z.string(), x_mm: mm, y_mm: mm, rot_deg: z.number(), summary },
+    { name: 'move_part', doc: 'Move and/or rotate a part; side puts it on the top or bottom (mirrored, as KiCad flips it).', input: { ref: z.string(), x_mm: mm, y_mm: mm, rot_deg: z.number(), side: z.enum(['top', 'bottom']).optional(), summary },
       example: { ref: 'U6', x_mm: 120, y_mm: 95, rot_deg: 0, summary: 'Move U6' }, permission: 'propose', kind: 'design', who: 'both',
       approval: 'Always a proposal the person accepts or rejects, unless your session has autopilot.' },
     { name: 'add_track', doc: 'Add one straight track segment on a copper layer, on an existing net.', input: { ...track, summary },
@@ -195,7 +195,9 @@ export const layout = defineFeature({
   decls: [
     { name: 'place', doc: 'Place parts by annealing (wire length, decoupling next to its IC, congestion), then legalise. Moves the parts given, or every unlocked part. Rips up the routing it breaks.',
       input: { refs: z.array(z.string()).optional().describe('parts to move; others stay put'), seed: z.number().int().optional(), iterations: z.number().int().positive().optional(),
-        edge_parts: z.array(z.string()).optional().describe('parts that must sit at the board edge (connectors and radio modules from KiCad\'s libraries are found on their own)') },
+        edge_parts: z.array(z.string()).optional().describe('parts that must sit at the board edge (connectors and radio modules from KiCad\'s libraries are found on their own)'),
+        sides: z.enum(['top', 'both']).optional().describe('both lets surface-mount parts go to the bottom when that saves room or wiring (a second assembly side costs more); default top'),
+        back_parts: z.array(z.string()).optional().describe('with sides both: only these parts may go to the bottom') },
       example: { refs: ['C7'], iterations: 500 }, permission: 'propose', kind: 'job', who: 'both', approval: 'Ends as a proposal the person accepts or rejects, unless your session has autopilot.' },
     { name: 'route', doc: 'Route open connections with a maze router (both layers, vias, net-class widths). The nets given, the nets of the parts given, or every net; rip_up redoes their routing from scratch. Poured nets are left to the pour.',
       input: { nets: z.array(z.string()).optional(), refs: z.array(z.string()).optional(), rip_up: z.boolean().optional() },

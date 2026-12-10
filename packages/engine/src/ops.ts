@@ -1,4 +1,4 @@
-import { addBulk, addParts, setOutline, addTrack, addVia, deleteTrack, deleteVia, moveFootprint, moveRefText, setFootprintLocked, setMarks } from '@copperline/kicad-format';
+import { addBulk, addParts, setFootprintSide, setOutline, addTrack, addVia, deleteTrack, deleteVia, moveFootprint, moveRefText, setFootprintLocked, setMarks } from '@copperline/kicad-format';
 import type { Op } from './types.js';
 
 /** Apply ops in order to board text. Throws EditError when an op no longer fits the board. */
@@ -21,7 +21,7 @@ export function applyOps(text: string, ops: Op[]): string {
 function applyOne(text: string, op: Op): string {
   return [op].reduce((t, op) => {
     switch (op.kind) {
-      case 'move_part': return moveFootprint(t, op.ref, op.x_mm, op.y_mm, op.rot_deg);
+      case 'move_part': return moveFootprint(op.side ? setFootprintSide(t, op.ref, op.side) : t, op.ref, op.x_mm, op.y_mm, op.rot_deg);
       case 'delete_track': return deleteTrack(t, op.uuid);
       case 'add_track': {
         const { kind: _k, ...track } = op;
@@ -40,7 +40,7 @@ function applyOne(text: string, op: Op): string {
 
 export function describeOp(op: Op): string {
   switch (op.kind) {
-    case 'move_part': return `Move ${op.ref} to (${op.x_mm.toFixed(2)}, ${op.y_mm.toFixed(2)}) mm, ${op.rot_deg}°`;
+    case 'move_part': return `Move ${op.ref} to (${op.x_mm.toFixed(2)}, ${op.y_mm.toFixed(2)}) mm, ${op.rot_deg}°${op.side ? `, ${op.side}` : ''}`;
     case 'delete_track': return `Delete track ${op.uuid.slice(0, 8)}`;
     case 'add_track': return `Add ${op.width_mm} mm track on ${op.layer}, net ${op.net}`;
     case 'set_lock': return `${op.locked ? 'Lock' : 'Unlock'} ${op.ref}`;

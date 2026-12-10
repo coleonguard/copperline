@@ -5,7 +5,7 @@
  * description; every other step (finding footprints, reading their pads, adding parts, placing, routing, cleaning
  * silk, checking, fixing, exporting) goes through the studio and reads its answers back, as an agent must.
  *
- *   node scripts/agent-e2e.mjs <studio session.json> [--log out.jsonl] [--shots dir] [--edge U1,J1]
+ *   node scripts/agent-e2e.mjs <studio session.json> [--log out.jsonl] [--shots dir] [--edge U1,J1] [--sides both] [--outline 30x22]
  *
  * The studio must be running (copperline serve <empty folder>). The session must have autopilot, or every step
  * waits for the person to accept it (the script then waits too, and says so).
@@ -15,6 +15,8 @@ import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 const [sessFile, ...rest] = process.argv.slice(2);
 const log = rest.includes('--log') ? rest[rest.indexOf('--log') + 1] : undefined;
 const edge = rest.includes('--edge') ? rest[rest.indexOf('--edge') + 1].split(',') : undefined;
+const sides = rest.includes('--sides') ? rest[rest.indexOf('--sides') + 1] : undefined;
+const [W, H] = rest.includes('--outline') ? rest[rest.indexOf('--outline') + 1].split('x').map(Number) : [30, 22];
 const shots = rest.includes('--shots') ? rest[rest.indexOf('--shots') + 1] : undefined;
 if (shots) mkdirSync(shots, { recursive: true });
 const sess = JSON.parse(readFileSync(sessFile, 'utf8'));
@@ -128,13 +130,13 @@ if (start.parts?.length) {
 
   say('2. Parts on the board');
   await applied(await call('add_parts', { parts, summary: `Add the ${parts.length} parts for: ${DESCRIPTION}` }));
-  await call('set_outline', { w_mm: 30, h_mm: 22, summary: 'A 30 × 22 mm board' }).then(applied);
+  await call('set_outline', { w_mm: W, h_mm: H, summary: `A ${W} × ${H} mm board` }).then(applied);
   const placed = await read('board_summary');
   say(`  ${placed.parts.length} parts, ${placed.nets.length} nets`);
 }
 
 say('3. Place');
-await job('place', { ...(start.parts?.length ? {} : { iterations: 20000 }), ...(edge ? { edge_parts: edge } : {}) });
+await job('place', { ...(start.parts?.length ? {} : { iterations: 20000 }), ...(edge ? { edge_parts: edge } : {}), ...(sides ? { sides } : {}) });
 say('4. Route');
 await job('route', {});
 say('5. Silkscreen');

@@ -10,7 +10,8 @@ export function describeOp(op: Op, board: Board | null): string {
       const f = board?.footprints.find((x) => x.ref === op.ref);
       if (!f) return `Move ${op.ref} to ${n(op.x_mm)}, ${n(op.y_mm)} mm`;
       const turn = ((op.rot_deg - f.rot_deg) % 360 + 540) % 360 - 180;
-      return `Move ${op.ref} by ${signed(op.x_mm - f.x_mm)}, ${signed(op.y_mm - f.y_mm)}${turn ? `, turn ${turn > 0 ? '+' : ''}${n(turn, 1)}°` : ''}`;
+      const flip = op.side && (op.side === 'bottom') !== (f.layer === 'B.Cu') ? `, to the ${op.side}` : '';
+      return `Move ${op.ref} by ${signed(op.x_mm - f.x_mm)}, ${signed(op.y_mm - f.y_mm)}${turn ? `, turn ${turn > 0 ? '+' : ''}${n(turn, 1)}°` : ''}${flip}`;
     }
     case 'delete_track': {
       const t = board?.tracks.find((x) => x.uuid === op.uuid);

@@ -3,9 +3,10 @@ import { useEffect, useRef, useState } from 'react';
 import type { LayoutJob, Selection } from '../types';
 
 type Kind = LayoutJob['kind'];
-interface Item { id: string; label: string; kind: Kind; help: string; rip?: boolean; needsScope?: boolean }
+interface Item { id: string; label: string; kind: Kind; help: string; rip?: boolean; needsScope?: boolean; extra?: Record<string, unknown> }
 const ITEMS: Item[] = [
   { id: 'place', label: 'Place', kind: 'place', help: 'Move parts to shorten wiring, with decoupling next to its IC. Rips up the routing it breaks.' },
+  { id: 'place-both', label: 'Place on both sides', kind: 'place', extra: { sides: 'both' }, help: 'Place, letting surface-mount parts go to the bottom where that saves room or wiring. A second assembly side costs more.' },
   { id: 'route', label: 'Route', kind: 'route', help: 'Connect what is open, on both layers with vias, at each net class width.' },
   { id: 'reroute', label: 'Re-route', kind: 'route', rip: true, needsScope: true, help: 'Rip up and route again from scratch.' },
   { id: 'repair', label: 'Repair', kind: 'repair', help: 'Rip up tracks in clearance violations and reconnect them.' },
@@ -71,7 +72,7 @@ export function RunMenu({ selection, running, onRun, onStop, onBuild, onError }:
   const args = (it: Item): Record<string, unknown> => {
     const where = it.kind === 'route' ? { ...(scope.refs ? { refs: scope.refs } : {}), ...(scope.nets ? { nets: scope.nets } : {}) }
       : it.kind === 'place' || it.kind === 'silk' ? (scope.refs ? { refs: scope.refs } : {}) : {};
-    return { ...where, ...(it.rip ? { rip_up: true } : {}) };
+    return { ...where, ...(it.rip ? { rip_up: true } : {}), ...(it.extra ?? {}) };
   };
   const items = ITEMS.filter((it) => !it.needsScope || scope.refs || scope.nets);
   return (

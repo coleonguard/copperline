@@ -61,6 +61,77 @@ export function moveFootprint(text: string, ref: string, x_mm: number, y_mm: num
   return apply(text, splices);
 }
 
+const POINT_LISTS = new Set(['at', 'start', 'end', 'mid', 'center', 'xy', 'offset']);
+const ANGLED = new Set(['pad', 'property', 'fp_text', 'fp_text_box']);
+const otherSide = (l: string): string => (/^F\./.test(l) ? `B.${l.slice(2)}` : /^B\./.test(l) ? `F.${l.slice(2)}` : l);
+
+/**
+ * Put a part on the other side of the board, as KiCad's Flip (left/right) does: it stays where it is, mirrored
+ * left-right about its origin. Its layers swap sides; in its own coordinates every y changes sign and every angle a
+ * becomes 180 - a (the part's too); its text is mirrored to read from the back. Zones it owns (board coordinates)
+ * mirror about its origin. Its 3D model is left alone: KiCad places a model on the part's side itself.
+ */
+export function flipFootprint(text: string, ref: string): string {
+  const fp = findFootprint(parse(text), ref);
+  const atNode = child(fp, 'at');
+  if (!atNode) throw new EditError('not_found', `${ref} has no position`);
+  const [ox = 0, oy = 0, rot = 0] = nums(atNode);
+  const r = normFp(180 - rot);
+  const splices: Splice[] = [{ start: atNode.start, end: atNode.end, text: `(at ${fmt(ox)} ${fmt(oy)}${r ? ' ' + fmt(r) : ''})` }];
+  const walk = (l: SList, parent: string | undefined, inZone: boolean): void => {
+    const h = head(l);
+    if (h === 'model') return;
+    if (h === 'layer' || h === 'layers') {
+      for (const a of l.items.slice(1)) {
+        if (a.kind !== 'atom') continue;
+        const v = atomValue(a);
+        if (otherSide(v) !== v) splices.push({ start: a.start, end: a.end, text: quote(otherSide(v)) });
+      }
+      return;
+    }
+    if (h && POINT_LISTS.has(h) && l.items.slice(1).every((a) => a.kind === 'atom')) {
+      const [x = 0, y = 0, ang] = nums(l);
+      if (inZone) { splices.push({ start: l.start, end: l.end, text: `(${h} ${fmt(2 * ox - x)} ${fmt(y)})` }); return; }
+      if (h === 'at' && parent && ANGLED.has(parent)) {
+        const a = norm360(180 - (ang ?? 0));
+        const keepZero = parent !== 'pad';
+        splices.push({ start: l.start, end: l.end, text: `(at ${fmt(x)} ${fmt(-y)}${a || keepZero ? ' ' + fmt(a) : ''})` });
+      } else {
+        splices.push({ start: l.start, end: l.end, text: `(${h} ${fmt(x)} ${fmt(-y)}${ang !== undefined ? ' ' + fmt(ang) : ''})` });
+      }
+      return;
+    }
+    if (h === 'effects' && parent && ANGLED.has(parent) && parent !== 'pad') {
+      const j = child(l, 'justify');
+      if (j) {
+        const mirror = j.items.find((a) => a.kind === 'atom' && atomValue(a) === 'mirror');
+        if (mirror && j.items.length === 2) {
+          const from = text.lastIndexOf('\n', j.start);
+          splices.push({ start: from, end: j.end, text: '' });
+        } else if (mirror) {
+          splices.push({ start: text.lastIndexOf(' ', mirror.start), end: mirror.end, text: '' });
+        } else {
+          splices.push({ start: j.end - 1, end: j.end - 1, text: ' mirror' });
+        }
+      } else {
+        const font = child(l, 'font') ?? l;
+        const indent = text.slice(text.lastIndexOf('\n', font.start) + 1, font.start);
+        splices.push({ start: font.end, end: font.end, text: `\n${indent}(justify mirror)` });
+      }
+    }
+    for (const c of l.items) if (c.kind === 'list') walk(c, h, inZone || h === 'zone');
+  };
+  for (const c of fp.items) if (c.kind === 'list' && c !== atNode) walk(c, 'footprint', head(c) === 'zone');
+  return apply(text, splices);
+}
+
+/** Put a part on the given side ('top' or 'bottom'), flipping it if it is on the other one. */
+export function setFootprintSide(text: string, ref: string, side: 'top' | 'bottom'): string {
+  const fp = findFootprint(parse(text), ref);
+  const back = arg(fp, 'layer') === 'B.Cu';
+  return back === (side === 'bottom') ? text : flipFootprint(text, ref);
+}
+
 /** Every outline point of the zones inside a footprint. */
 export function zonePoints(fp: SList): SList[] {
   return children(fp, 'zone').flatMap((z) => [...children(z, 'polygon'), ...children(z, 'filled_polygon')])

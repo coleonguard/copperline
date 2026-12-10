@@ -2,7 +2,7 @@ import type { Board } from '@copperline/kicad-format';
 
 export type Author = { kind: 'agent'; name: string } | { kind: 'person' } | { kind: 'outside' };
 export type Op =
-  | { kind: 'move_part'; ref: string; x_mm: number; y_mm: number; rot_deg: number }
+  | { kind: 'move_part'; ref: string; x_mm: number; y_mm: number; rot_deg: number; side?: 'top' | 'bottom' }
   | { kind: 'delete_track'; uuid: string }
   | { kind: 'add_track'; x1_mm: number; y1_mm: number; x2_mm: number; y2_mm: number; width_mm: number; layer: string; net: string }
   | { kind: 'set_lock'; ref: string; locked: boolean }

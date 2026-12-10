@@ -49,8 +49,8 @@ Read before you edit: board_summary for the overview, get or search for any addr
   - arguments: address, depth?; example `{"address":"net:/VSYS","depth":"short"}`
 - `search` (read, needs `read`): Find parts, nets, findings, threads and changes whose name or text matches; returns addresses with one-line descriptions.
   - arguments: text, limit?; example `{"text":"VSYS"}`
-- `move_part` (design, needs `propose`): Move and/or rotate a part. Always a proposal the person accepts or rejects, unless your session has autopilot.
-  - arguments: ref, x_mm, y_mm, rot_deg, summary; example `{"ref":"U6","x_mm":120,"y_mm":95,"rot_deg":0,"summary":"Move U6"}`
+- `move_part` (design, needs `propose`): Move and/or rotate a part; side puts it on the top or bottom (mirrored, as KiCad flips it). Always a proposal the person accepts or rejects, unless your session has autopilot.
+  - arguments: ref, x_mm, y_mm, rot_deg, side?, summary; example `{"ref":"U6","x_mm":120,"y_mm":95,"rot_deg":0,"summary":"Move U6"}`
 - `add_track` (design, needs `propose`): Add one straight track segment on a copper layer, on an existing net. Applies in Watch mode; a proposal after take-over, on a locked part, or without apply.
   - arguments: x1_mm, y1_mm, x2_mm, y2_mm, width_mm, layer, net, summary; example `{"x1_mm":110,"y1_mm":100,"x2_mm":112,"y2_mm":100,"width_mm":0.25,"layer":"F.Cu","net":"/V3V3","summary":"Add a stub"}`
 - `delete_track` (design, needs `propose`): Delete one track segment by uuid. Applies in Watch mode; a proposal after take-over, on a locked part, or without apply.
@@ -147,7 +147,7 @@ See before you judge layout: snapshot gives an image of the board (or schematic 
 Layout jobs do the heavy work: place (annealing), route (a maze router on both layers), repair_routes (rip up clearance violations and reconnect), clean_silk (references off pads and each other) and draw_marks (housing and keep-out marks from copperline/marks.json). Each runs on the board as it is, the person watches it on the board, and it ends as one proposal with its DRC result; the person accepts or rejects it. One runs at a time. They return at once with a job: follow it with get_layout_job or wait for the job event, then read the proposal. Scope them (refs, nets) to what you were asked about: a whole-board placement rips up most of the routing. Place, then route what it ripped up.
 
 - `place` (job, needs `propose`): Place parts by annealing (wire length, decoupling next to its IC, congestion), then legalise. Moves the parts given, or every unlocked part. Rips up the routing it breaks. Ends as a proposal the person accepts or rejects, unless your session has autopilot.
-  - arguments: refs?, seed?, iterations?, edge_parts?; example `{"refs":["C7"],"iterations":500}`
+  - arguments: refs?, seed?, iterations?, edge_parts?, sides?, back_parts?; example `{"refs":["C7"],"iterations":500}`
 - `route` (job, needs `propose`): Route open connections with a maze router (both layers, vias, net-class widths). The nets given, the nets of the parts given, or every net; rip_up redoes their routing from scratch. Poured nets are left to the pour. Ends as a proposal the person accepts or rejects, unless your session has autopilot.
   - arguments: nets?, refs?, rip_up?; example `{"nets":["/I2C_SDA"]}`
 - `repair_routes` (job, needs `propose`): Rip up every track in a clearance violation and route what that leaves open. Ends as a proposal the person accepts or rejects, unless your session has autopilot.

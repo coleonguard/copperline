@@ -205,8 +205,9 @@ results drawer and the JLCPCB export, and saves the screenshots in `docs/design/
 - Placement rotations in `cpl.csv` are KiCad's. Check every part in JLCPCB's placement preview.
 - The export has not been sent through a real JLCPCB order yet.
 - Placement, routing, repair and silkscreen jobs are heuristics (simulated annealing, a grid router) checked
-  by KiCad's DRC. Placement keeps every part on the top side; parts that belong on the back are not
-  flipped. Connectors and radio modules are pulled to the board edge; a part's own keep-out (an antenna
+  by KiCad's DRC. Placement keeps parts on the top unless asked for both sides (`sides: "both"`, or
+  Run → Place on both sides): then surface-mount parts may go to the bottom, flipped as KiCad flips them,
+  where that saves room or wiring. Through-hole parts, connectors and locked parts stay where they are. Connectors and radio modules are pulled to the board edge; a part's own keep-out (an antenna
   area) moves with it. Ground pours are not drawn.
 - Turning a description into a circuit is the agent's (language model's) work. `scripts/agent-e2e.mjs`
   covers everything after that with a circuit written into the script.

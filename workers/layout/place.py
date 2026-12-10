@@ -25,6 +25,12 @@ from layoutlib import as_list, box_dist, emit, outline_box, pad_box, pad_layers,
 import place_opt  # noqa: E402  (vendored, byte-identical to Talos)
 
 CHUNKS = 40
+# Sides. A rotation code at or past BACK means the part is on the bottom, turned (code - BACK) degrees: the annealer
+# picks among codes as it does among rotations. Only surface-mount parts flip (settings.sides "both").
+TOP_ROTS = (0, 90, 180, 270)
+BACK = 1000
+BOTH_ROTS = TOP_ROTS + tuple(BACK + r for r in TOP_ROTS)
+W_BACK = 3.0  # cost of each part moved to the bottom (a second assembly side costs money): only worth it for room or wiring
 # Parts that belong on the board edge: what plugs in from outside, and radio modules (their antenna wants open air).
 EDGE_LIB = re.compile(r"Connector_USB|USB_|RJ45|Jack|Barrel|SMA|Connector_Coaxial|TerminalBlock|Connector_Card|RF_Module|Antenna", re.I)
 W_EDGE = 20.0
@@ -33,9 +39,54 @@ W_EDGE = 20.0
 class Placer(place_opt.Placer):
     """The Talos annealer plus one term: edge parts pay for every mm between their courtyard and the board edge."""
 
-    def __init__(self, prob, seed, edge: set[str]):
+    def __init__(self, prob, seed, edge: set[str], sides: dict | None = None):
         self.edge = edge
+        # ref -> {"fixed": "F"/"B" or None (it may flip), "tht": drilled pads (it is on both sides), "start": "F"/"B"}
+        self.sides = sides or {}
         super().__init__(prob, seed)
+
+    def side(self, r: str) -> str:
+        s = self.sides.get(r)
+        if not s:
+            return "F"
+        return s["fixed"] or ("B" if self.parts[r].rot >= BACK else "F")
+
+    def rots(self, r: str):
+        s = self.sides.get(r)
+        return BOTH_ROTS if s and not s["fixed"] else TOP_ROTS if self.parts[r].rot < BACK else tuple(BACK + x for x in TOP_ROTS)
+
+    def collide(self, r: str, o: str, rot: int | None = None) -> bool:
+        """Whether two parts compete for room (r turned to rot, if given): on the same side, or either goes through
+        the board."""
+        a, b = self.sides.get(r), self.sides.get(o)
+        if not a or not b or a["tht"] or b["tht"]:
+            return True
+        mine = self.side(r) if rot is None else a["fixed"] or ("B" if rot >= BACK else "F")
+        return mine == self.side(o)
+
+    def obstacles(self, r: str, rot: int) -> list:
+        """What r turned to rot must clear, as overlap_of() sees it: movable neighbours with their halo, fixed ones without."""
+        return [self.box(o, halo=self.parts[o].movable) for o in self.refs if o != r and self.collide(r, o, rot)]
+
+    def overlap_of(self, r: str) -> float:
+        b = self.box(r)
+        tot = 0.0
+        for o in self.refs:
+            if o == r or not self.collide(r, o):
+                continue
+            c = self.box(o, halo=False) if not self.parts[o].movable else self.box(o)
+            ox = min(b[2], c[2]) - max(b[0], c[0])
+            oy = min(b[3], c[3]) - max(b[1], c[1])
+            if ox > 0 and oy > 0:
+                tot += ox * oy
+        x0, y0, x1, y1 = self.p.area
+        bb = self.box(r, halo=False)
+        out = max(0, x0 - bb[0]) + max(0, bb[2] - x1) + max(0, y0 - bb[1]) + max(0, bb[3] - y1)
+        return tot + 10 * out
+
+    def back_cost(self, r: str) -> float:
+        s = self.sides.get(r)
+        return W_BACK if s and not s["fixed"] and s["start"] == "F" and self.side(r) == "B" else 0.0
 
     def edge_cost(self, r: str) -> float:
         if r not in self.edge:
@@ -57,7 +108,7 @@ class Placer(place_opt.Placer):
             here = (part.x, part.y, part.rot)
             nets = self.part_nets[r]
             best = (self._local_cost({r})[0], here)
-            for rot in place_opt.ROTS:
+            for rot in self.rots(r):
                 bx0, by0, bx1, by1 = part.shapes[rot][0]
                 snap = lambda v: round(v * 20) / 20
                 cx = min(max(part.x, x0 - bx0), x1 - bx1)
@@ -75,7 +126,7 @@ class Placer(place_opt.Placer):
 
     def _local_cost(self, rs):
         c, nets = super()._local_cost(rs)
-        return c + W_EDGE * sum(self.edge_cost(r) for r in sorted(rs)), nets
+        return c + sum(W_EDGE * self.edge_cost(r) + self.back_cost(r) for r in sorted(rs)), nets
 
     def _legalize_one(self, r: str) -> bool:
         """Move one illegal part to its cheapest legal spot. The spots tried are the ones touching another part's
@@ -85,11 +136,11 @@ class Placer(place_opt.Placer):
         ox, oy, orot = part.x, part.y, part.rot
         x0, y0, x1, y1 = self.p.area
         gap = 0.06
-        # What r must clear, as overlap_of() sees it: movable neighbours with their halo, fixed ones without.
-        others = [self.box(o, halo=self.parts[o].movable) for o in self.refs if o != r]
         h = part.halo
         cands = set()
-        for rot in place_opt.ROTS:
+        obs = {}
+        for rot in self.rots(r):
+            others = obs[rot] = self.obstacles(r, rot)
             bx0, by0, bx1, by1 = part.shapes[rot][0]
             # Origin positions that put r's (haloed) box against each side of each neighbour, and against each edge.
             xs = {ox, x0 - bx0, x1 - bx1}
@@ -116,7 +167,7 @@ class Placer(place_opt.Placer):
             if x + bx0 < x0 or y + by0 < y0 or x + bx1 > x1 or y + by1 > y1:
                 return False
             b = (x + bx0 - h, y + by0 - h, x + bx1 + h, y + by1 + h)
-            return not any(min(b[2], c[2]) > max(b[0], c[0]) and min(b[3], c[3]) > max(b[1], c[1]) for c in others)
+            return not any(min(b[2], c[2]) > max(b[0], c[0]) and min(b[3], c[3]) > max(b[1], c[1]) for c in obs[rot])
 
         snap = lambda v: round(v * 20) / 20
         legal = []
@@ -155,9 +206,9 @@ class Placer(place_opt.Placer):
         ox, oy, orot = part.x, part.y, part.rot
         x0, y0, x1, y1 = self.p.area
         h = part.halo
-        others = [self.box(o, halo=self.parts[o].movable) for o in self.refs if o != r]
         legal = []
-        for rot in place_opt.ROTS:
+        for rot in self.rots(r):
+            others = self.obstacles(r, rot)
             bx0, by0, bx1, by1 = part.shapes[rot][0]
             x = math.ceil((x0 - bx0) * 2) / 2
             while x + bx1 <= x1:
@@ -191,10 +242,10 @@ class Placer(place_opt.Placer):
         part = self.parts[r]
         x0, y0, x1, y1 = self.p.area
         h = part.halo
-        fixed = [self.box(o, halo=False) for o in self.refs if o != r and not self.parts[o].movable]
-        loose = [self.box(o) for o in self.refs if o != r and self.parts[o].movable]
         best = None
-        for rot in place_opt.ROTS:
+        for rot in self.rots(r):
+            fixed = [self.box(o, halo=False) for o in self.refs if o != r and not self.parts[o].movable and self.collide(r, o, rot)]
+            loose = [self.box(o) for o in self.refs if o != r and self.parts[o].movable and self.collide(r, o, rot)]
             bx0, by0, bx1, by1 = part.shapes[rot][0]
             pitch = max(0.5, min(bx1 - bx0, by1 - by0) / 4)
             nx, ny = int((x1 - x0 - (bx1 - bx0)) / pitch), int((y1 - y0 - (by1 - by0)) / pitch)
@@ -214,7 +265,7 @@ class Placer(place_opt.Placer):
         if best is None:
             return
         self._apply({r: best[1]}, self.part_nets[r])
-        under = [o for o in self.refs if o != r and self.parts[o].movable and place_opt._overlap(self.box(r), self.box(o))]
+        under = [o for o in self.refs if o != r and self.parts[o].movable and self.collide(r, o) and place_opt._overlap(self.box(r), self.box(o))]
         for o in sorted(under, key=lambda o: (-self._area(o), o)):
             if not self.legal(o):
                 self._legalize_one(o)
@@ -252,7 +303,7 @@ class Placer(place_opt.Placer):
                 part = self.parts[r]
                 self._apply({r: (round((part.x + dx) * 20 + 0.49) / 20 if dx > 0 else math.floor((part.x + dx) * 20) / 20,
                                  round((part.y + dy) * 20 + 0.49) / 20 if dy > 0 else math.floor((part.y + dy) * 20) / 20, part.rot)}, self.part_nets[r])
-            under = [o for o in self.movable if o != r and place_opt._overlap(self.box(r, halo=False), self.box(o))]
+            under = [o for o in self.movable if o != r and self.collide(r, o) and place_opt._overlap(self.box(r, halo=False), self.box(o))]
             for o in sorted(under, key=lambda o: (self._area(o), o)):
                 self._legalize_one(o)
             if not self.legal(r) and not self._legalize_one(r) and not self._legalize_anywhere(r):
@@ -270,10 +321,23 @@ class Placer(place_opt.Placer):
 
 def nearest_rot(deg: float) -> int | None:
     r = round(deg) % 360
-    return r if r in place_opt.ROTS else None
+    return r if r in TOP_ROTS else None
 
 
-def problem(board: dict, scope: dict, s: dict) -> tuple[place_opt.Problem, dict]:
+def edge_parts(board: dict, s: dict) -> set[str]:
+    """Parts pulled to the board edge: named in settings.edge_parts, or connectors and radio modules by library."""
+    named = set(as_list(s.get("edge_parts")))
+    return {f["ref"] for f in board["footprints"] if f["ref"] in named or EDGE_LIB.search(f.get("lib") or "")}
+
+
+def problem(board: dict, scope: dict, s: dict) -> tuple[place_opt.Problem, dict, dict]:
+    """The annealer's problem, its parts, and each part's side facts (see Placer.sides)."""
+    both = s.get("sides") == "both"
+    # The vendored annealer turns a part by picking among place_opt.ROTS: with both sides those include the bottom codes.
+    place_opt.ROTS = BOTH_ROTS if both else TOP_ROTS
+    may_flip = set(as_list(s.get("back_parts")))
+    edge = edge_parts(board, s)
+    sides: dict = {}
     planes = plane_nets(board)
     refs = set(as_list(scope.get("refs")))
     parts: dict = {}
@@ -288,14 +352,30 @@ def problem(board: dict, scope: dict, s: dict) -> tuple[place_opt.Problem, dict]
         rot = nearest_rot(f["rot_deg"])
         local = [rotate((x - f["x_mm"], y - f["y_mm"]), -f["rot_deg"]) for x, y in f["courtyard"] + owned.get(f["ref"], [])]
         pads = [(rotate((p["x_mm"] - f["x_mm"], p["y_mm"] - f["y_mm"]), -f["rot_deg"]), p["net"]) for p in f["pads"]]
-        shapes = {}
-        for R in place_opt.ROTS:
-            pts = [rotate(q, R) for q in local] or [(0.0, 0.0)]
-            xs, ys = [q[0] for q in pts], [q[1] for q in pts]
-            shapes[R] = ((min(xs), min(ys), max(xs), max(ys)), [(*rotate(q, R), n) for q, n in pads])
         movable = rot is not None and not f["locked"] and (f["ref"] in refs if refs else True)
+        back = f.get("layer") == "B.Cu"
+        tht = any(p.get("drill_mm") for p in f["pads"])
+        flips = both and movable and not tht and f["ref"] not in edge and (not may_flip or f["ref"] in may_flip)
+        sides[f["ref"]] = {"fixed": None if flips else ("B" if back else "F"), "tht": tht, "start": "B" if back else "F"}
+
+        def shapes_for(pts_local, pads_local):
+            out = {}
+            for R in TOP_ROTS:
+                pts = [rotate(q, R) for q in pts_local] or [(0.0, 0.0)]
+                xs, ys = [q[0] for q in pts], [q[1] for q in pts]
+                out[R] = ((min(xs), min(ys), max(xs), max(ys)), [(*rotate(q, R), n) for q, n in pads_local])
+            return out
+        mine = shapes_for(local, pads)
+        # On the other side the part is mirrored: its own y changes sign (KiCad's flip), then it turns as usual.
+        other = shapes_for([(x, -y) for x, y in local], [((x, -y), n) for (x, y), n in pads])
+        top, bottom = (other, mine) if back else (mine, other)
+        if flips:
+            shapes = {**top, **{BACK + R: v for R, v in bottom.items()}}
+        else:  # one side only; with both sides on, its bottom codes mean the same as its top ones
+            shapes = {**mine, **({BACK + R: v for R, v in mine.items()} if both else {})}
+        code = (rot if rot is not None else 0) + (BACK if flips and back else 0)
         parts[f["ref"]] = place_opt.Part(ref=f["ref"], movable=movable, shapes=shapes, x=f["x_mm"], y=f["y_mm"],
-                                         rot=rot if rot is not None else 0, halo=0.4 if movable else 0.0)
+                                         rot=code, halo=0.4 if movable else 0.0)
         if rot is None:  # an odd angle: keep its true box as a fixed obstacle
             xs, ys = [q[0] for q in f["courtyard"] + owned.get(f["ref"], [])], [q[1] for q in f["courtyard"] + owned.get(f["ref"], [])]
             box = (min(xs) - f["x_mm"], min(ys) - f["y_mm"], max(xs) - f["x_mm"], max(ys) - f["y_mm"])
@@ -319,16 +399,21 @@ def problem(board: dict, scope: dict, s: dict) -> tuple[place_opt.Problem, dict]
             parts[f"~keepout{k}"] = place_opt.Part(ref=f"~keepout{k}", movable=False, shapes={R: (box, []) for R in place_opt.ROTS}, x=cx, y=cy, rot=0, halo=0.0)
     x0, y0, x1, y1 = outline_box(board)
     e = s["edge_mm"] + 0.2
-    return place_opt.Problem(parts=parts, area=(x0 + e, y0 + e, x1 - e, y1 - e), plane_nets=planes), parts
+    return place_opt.Problem(parts=parts, area=(x0 + e, y0 + e, x1 - e, y1 - e), plane_nets=planes), parts, sides
 
 
-def moves(board, sol) -> list[dict]:
+def moves(board, sol, sides: dict | None = None) -> list[dict]:
     out = []
     for f in board["footprints"]:
         if f["ref"] in sol:
-            x, y, rot = sol[f["ref"]]
-            if abs(x - f["x_mm"]) > 1e-6 or abs(y - f["y_mm"]) > 1e-6 or (nearest_rot(f["rot_deg"]) or 0) != rot:
-                out.append({"kind": "move_part", "ref": f["ref"], "x_mm": r4(x), "y_mm": r4(y), "rot_deg": rot})
+            x, y, code = sol[f["ref"]]
+            rot = code % BACK
+            s = (sides or {}).get(f["ref"])
+            now = "B" if f.get("layer") == "B.Cu" else "F"
+            side = (s["fixed"] or ("B" if code >= BACK else "F")) if s else now
+            if abs(x - f["x_mm"]) > 1e-6 or abs(y - f["y_mm"]) > 1e-6 or (nearest_rot(f["rot_deg"]) or 0) != rot or side != now:
+                out.append({"kind": "move_part", "ref": f["ref"], "x_mm": r4(x), "y_mm": r4(y), "rot_deg": rot,
+                            **({"side": "bottom" if side == "B" else "top"} if side != now else {})})
     return out
 
 
@@ -348,15 +433,14 @@ def rip_up(board, moved: set[str]) -> list[dict]:
 def main() -> int:
     data = read_input()
     board, s, scope = data["board"], data["settings"], data["scope"]
-    prob, parts = problem(board, scope, s)
+    prob, parts, sides = problem(board, scope, s)
     movable = [r for r, p in parts.items() if p.movable]
     if not movable:
         emit("result", ops=[], summary="Nothing to place: every part in scope is locked", score={})
         return 0
     iterations = int(s.get("iterations") or min(150_000, 600 * len(movable) + 4000))
-    edge = {f["ref"] for f in board["footprints"] if parts[f["ref"]].movable and (f["ref"] in set(as_list(s.get("edge_parts")))
-            or EDGE_LIB.search(f.get("lib") or ""))}
-    pl = Placer(prob, int(data["seed"]), edge)
+    edge = {r for r in edge_parts(board, s) if parts[r].movable}
+    pl = Placer(prob, int(data["seed"]), edge, sides)
     start = pl.total()
     score = lambda c: {"wirelength_mm": round(c["wirelength"], 1), "overlap_mm2": round(c["overlap"], 2), "congestion": round(c["congestion"], 1),
                        "cost": round(c["cost"], 1), "start_wirelength_mm": round(start["wirelength"], 1), "parts": len(movable)}
@@ -378,15 +462,15 @@ def main() -> int:
         pl.anneal(per, t0=t0 * (t1 / t0) ** a, t1=t0 * (t1 / t0) ** b, step0=max(0.5, step0 * (1 - a)))
         now = time.time()
         if now - last > 0.1 or k == CHUNKS - 1:
-            emit("frame", ops=moves(board, pl.solution()), replace=True, progress=round(0.9 * b, 3), score=score(pl.total()), note="Annealing")
+            emit("frame", ops=moves(board, pl.solution(), sides), replace=True, progress=round(0.9 * b, 3), score=score(pl.total()), note="Annealing")
             last = now
     prob.w_overlap = w_end
     failed = pl.legalize()
     final = pl.total()
-    mv = moves(board, pl.solution())
+    mv = moves(board, pl.solution(), sides)
     emit("frame", ops=mv, replace=True, progress=1.0, score=score(final), note="Legal" if not failed else f"Could not make {', '.join(failed)} legal")
     def blocked(r: str) -> str:
-        what = sorted(o for o in pl.refs if o != r and place_opt._overlap(pl.box(r, halo=False), pl.box(o, halo=False)))
+        what = sorted(o for o in pl.refs if o != r and pl.collide(r, o) and place_opt._overlap(pl.box(r, halo=False), pl.box(o, halo=False)))
         x0, y0, x1, y1 = prob.area
         bb = pl.box(r, halo=False)
         off = bb[0] < x0 or bb[1] < y0 or bb[2] > x1 or bb[3] > y1
@@ -395,7 +479,9 @@ def main() -> int:
     rips = rip_up(board, moved)
     sc = score(final)
     sc["ripped"] = len(rips)
+    flipped = sorted(m["ref"] for m in mv if m.get("side") == "bottom")
     summary = (f"Place {len(moved)} part{'s' if len(moved) != 1 else ''}: wire length {start['wirelength']:.0f} → {final['wirelength']:.0f} mm"
+               + (f", {len(flipped)} on the bottom ({', '.join(flipped[:8])}{'…' if len(flipped) > 8 else ''})" if flipped else "")
                + (f", {sum(1 for r in rips if r['kind'] == 'delete_track')} tracks to re-route" if rips else "")
                + (f"; {'; '.join(blocked(r) for r in failed)}" if failed else ""))
     emit("result", ops=mv + rips if mv else [], summary=summary, score=sc, failed=failed)

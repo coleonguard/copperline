@@ -35,4 +35,18 @@ describe('building up a board', () => {
     expect(b.footprints.map((f) => f.ref)).toEqual(['C1']);
     expect(Math.max(...b.outline.flatMap((s) => [s.a[0], s.b[0]]))).toBe(160);
   });
+  it('moves a part to the bottom and back, flipping it only when its side changes', () => {
+    const u6 = readBoard(pcb).footprints.find((f) => f.ref === 'U6')!;
+    const down = applyOps(pcb, [{ kind: 'move_part', ref: 'U6', x_mm: u6.x_mm + 1, y_mm: u6.y_mm, rot_deg: 90, side: 'bottom' }]);
+    const b = readBoard(down).footprints.find((f) => f.ref === 'U6')!;
+    expect([b.layer, b.x_mm, b.rot_deg]).toEqual(['B.Cu', u6.x_mm + 1, 90]);
+    expect(b.pads.every((p) => p.layers.every((l) => !l.startsWith('F.')))).toBe(true);
+    // Already on the bottom: only moved.
+    const again = applyOps(down, [{ kind: 'move_part', ref: 'U6', x_mm: u6.x_mm + 1, y_mm: u6.y_mm, rot_deg: 90, side: 'bottom' }]);
+    expect(again).toBe(down);
+    const up = readBoard(applyOps(down, [{ kind: 'move_part', ref: 'U6', x_mm: u6.x_mm, y_mm: u6.y_mm, rot_deg: u6.rot_deg, side: 'top' }])).footprints.find((f) => f.ref === 'U6')!;
+    expect(up.layer).toBe('F.Cu');
+    const r3 = (v: number) => Math.round(v * 1000) / 1000;
+    expect(up.pads.map((p) => [r3(p.x_mm), r3(p.y_mm)])).toEqual(u6.pads.map((p) => [r3(p.x_mm), r3(p.y_mm)]));
+  });
 });

@@ -63,7 +63,8 @@ export function opsFor(action: string, args: Record<string, unknown>): Op[] {
   if (!d || d.kind !== 'design' || d.who === 'person') throw new HttpError(400, `${action} is not a design action an agent can offer`);
   const { summary: _s, ...rest } = args;
   switch (action) {
-    case 'move_part': return [{ kind: 'move_part', ref: String(rest.ref), x_mm: Number(rest.x_mm), y_mm: Number(rest.y_mm), rot_deg: Number(rest.rot_deg ?? 0) }];
+    case 'move_part': return [{ kind: 'move_part', ref: String(rest.ref), x_mm: Number(rest.x_mm), y_mm: Number(rest.y_mm), rot_deg: Number(rest.rot_deg ?? 0),
+      ...(rest.side === 'top' || rest.side === 'bottom' ? { side: rest.side } : {}) }];
     case 'add_track': return [{ kind: 'add_track', x1_mm: Number(rest.x1_mm), y1_mm: Number(rest.y1_mm), x2_mm: Number(rest.x2_mm), y2_mm: Number(rest.y2_mm),
       width_mm: Number(rest.width_mm), layer: String(rest.layer), net: String(rest.net) }];
     case 'delete_track': return [{ kind: 'delete_track', uuid: String(rest.uuid) }];
@@ -485,8 +486,9 @@ export function makeHandlers(deps: Deps): { handlers: Record<string, Handler>; n
     },
 
     // layout jobs
-    place: async ({ refs, seed, iterations, edge_parts }, ctx) => startLayout('place', ctx, { ...strs('refs', refs) }, { ...(num(seed) !== undefined ? { seed: num(seed) } : {}),
-      settings: { ...(num(iterations) ? { iterations: num(iterations) } : {}), ...strs('edge_parts', edge_parts) } }),
+    place: async ({ refs, seed, iterations, edge_parts, sides, back_parts }, ctx) => startLayout('place', ctx, { ...strs('refs', refs) }, { ...(num(seed) !== undefined ? { seed: num(seed) } : {}),
+      settings: { ...(num(iterations) ? { iterations: num(iterations) } : {}), ...strs('edge_parts', edge_parts), ...strs('back_parts', back_parts),
+        ...(sides === 'both' || sides === 'top' ? { sides } : {}) } }),
     route: async ({ nets, refs, rip_up }, ctx) => startLayout('route', ctx, { ...strs('nets', nets), ...strs('refs', refs), ...(rip_up === true ? { rip_up: true } : {}) }),
     repair_routes: async (_a, ctx) => startLayout('repair', ctx, {}),
     clean_silk: async ({ refs }, ctx) => startLayout('silk', ctx, { ...strs('refs', refs) }),

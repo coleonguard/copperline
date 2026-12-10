@@ -36,8 +36,11 @@ describe('the Run menu', () => {
     rerender(<RunMenu selection={null} running={null} onRun={run} onStop={noop} />);
     fireEvent.click(screen.getByRole('button', { name: 'Run' }));
     expect(screen.getByText('Whole board')).toBeTruthy();
-    fireEvent.click(screen.getByRole('menuitem', { name: /Place/ }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Place' }));
     expect(run).toHaveBeenLastCalledWith('place', {});
+    fireEvent.click(screen.getByRole('button', { name: 'Run' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Place on both sides' }));
+    expect(run).toHaveBeenLastCalledWith('place', { sides: 'both' });
   });
 
   it('turns into Stop while a job runs', () => {

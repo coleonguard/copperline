@@ -539,7 +539,9 @@ export class BoardScene {
         if (op.kind === 'move_part') {
           const f = b.footprints.find((x) => x.ref === op.ref);
           if (!f || f.courtyard.length < 3) continue;
-          const local = f.courtyard.map((p) => toLocal(f, p));
+          // Going to the other side mirrors the part: its own y changes sign (as KiCad flips it).
+          const flips = !!op.side && (op.side === 'bottom') !== (f.layer === 'B.Cu');
+          const local = f.courtyard.map((p) => toLocal(f, p)).map(([x, y]) => [x, flips ? -y : y] as Pt);
           const c = Math.cos(op.rot_deg * deg);
           const s = Math.sin(op.rot_deg * deg);
           const moved = local.map(([x, y]) => [op.x_mm + x * c + y * s, op.y_mm - x * s + y * c] as Pt);
