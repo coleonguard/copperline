@@ -230,11 +230,13 @@ export function makeHandlers(deps: Deps): { handlers: Record<string, Handler>; n
 
   const checkLine = (v: EvidenceView): string =>
     `${v.title}: ${v.stale ? 'unknown (stale, re-running)' : v.verdict}, ${v.headline.value} ${v.headline.unit}`.trim();
-  const evidenceView = (v: EvidenceView, full: boolean) => {
+  const evidenceView = (v: EvidenceView, full: boolean, page: { offset?: number; limit?: number } = {}) => {
     const { field, charts, table, items, ...rest } = v;
     const problems = items.filter((i) => full || i.severity !== 'info').map((i) => ({ address: `finding:${v.check}/${i.key}`, ...i }));
+    const from = Math.max(0, Math.floor(page.offset ?? 0));
     return {
-      ...rest, address: `check:${v.check}`, text: checkLine(v), ...capped(problems),
+      ...rest, address: `check:${v.check}`, text: checkLine(v), ...capped(problems.slice(from), Math.max(1, Math.floor(page.limit ?? LIMIT))),
+      ...(from ? { offset: from } : {}),
       // Table cells quote the design (values, footprints, notes): rows go under from_design.
       ...(table ? { table: { columns: table.columns, rows: table.rows.length }, ...(full ? { from_design: { table_rows: table.rows } } : {}) } : {}),
       ...(field ? { map: { kind: field.kind, unit: field.unit, min: field.min, max: field.max, note: field.note } } : {}),
@@ -363,12 +365,12 @@ export function makeHandlers(deps: Deps): { handlers: Record<string, Handler>; n
     },
 
     // checks
-    get_evidence: async ({ check }) => {
+    get_evidence: async ({ check, offset, limit }) => {
       const ev = await evidence();
       if (check) {
         const v = ev.find((e) => e.check === check);
         if (!v) throw new HttpError(404, `no check ${String(check)} (checks: ${ev.map((e) => e.check).join(', ')})`);
-        return evidenceView(v, true);
+        return evidenceView(v, true, { ...(num(offset) !== undefined ? { offset: num(offset)! } : {}), ...(num(limit) !== undefined ? { limit: Math.min(num(limit)!, 500) } : {}) });
       }
       return ev.map((v) => evidenceView(v, false));
     },

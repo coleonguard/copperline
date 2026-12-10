@@ -78,8 +78,8 @@ Building a board from a description: work out the circuit, then find_footprint f
 
 Results: get_evidence gives each check its verdict, headline, metrics and findings (each with a stable key; address finding:<check>/<key>). Stale or unknown is not a pass. Checks re-run on their own after every applied change and you hear the result as an evidence_delta event; run_checks runs them now (wait:false returns a job to follow with get_job). Report failures honestly.
 
-- `get_evidence` (read, needs `read`): Check results: verdict, headline, stale flag, metrics, findings. One check in full, or all checks with their first 20 problems.
-  - arguments: check?; example `{"check":"drc"}`
+- `get_evidence` (read, needs `read`): Check results: verdict, headline, stale flag, metrics, findings. One check with its findings, 20 at a time (more says how many follow: read them with offset, or ask for up to 500 with limit), or all checks with their first 20 problems.
+  - arguments: check?, offset?, limit?; example `{"check":"drc"}`
 - `run_checks` (job, needs `run`): Run checks now (all, or the ids given). Waits for the results unless wait is false, which returns a job.
   - arguments: only?, wait?; example `{"only":["drc"]}`
 - `get_job` (read, needs `read`): A job started by run_checks with wait:false: running, done (with its results) or failed.

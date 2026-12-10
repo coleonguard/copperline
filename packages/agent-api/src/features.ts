@@ -69,8 +69,9 @@ export const checks = defineFeature({
     + 'Stale or unknown is not a pass. Checks re-run on their own after every applied change and you hear the result as an evidence_delta event; '
     + 'run_checks runs them now (wait:false returns a job to follow with get_job). Report failures honestly.',
   decls: [
-    { name: 'get_evidence', doc: 'Check results: verdict, headline, stale flag, metrics, findings. One check in full, or all checks with their first 20 problems.',
-      input: { check: z.string().optional() }, example: { check: 'drc' }, permission: 'read', kind: 'read', who: 'both' },
+    { name: 'get_evidence', doc: 'Check results: verdict, headline, stale flag, metrics, findings. One check with its findings, 20 at a time '
+      + '(more says how many follow: read them with offset, or ask for up to 500 with limit), or all checks with their first 20 problems.',
+      input: { check: z.string().optional(), offset: z.number().int().min(0).optional(), limit: z.number().int().min(1).max(500).optional() }, example: { check: 'drc' }, permission: 'read', kind: 'read', who: 'both' },
     { name: 'run_checks', doc: 'Run checks now (all, or the ids given). Waits for the results unless wait is false, which returns a job.',
       input: { only: z.array(z.string()).optional(), wait: z.boolean().optional() }, example: { only: ['drc'] }, permission: 'run', kind: 'job', who: 'both' },
     { name: 'get_job', doc: 'A job started by run_checks with wait:false: running, done (with its results) or failed.', input: { job: z.string() },

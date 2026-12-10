@@ -147,6 +147,22 @@ describe('agents and the person', () => {
     expect((await agent(st, '/api/read/state')).status).toBe(403);
   }, 120_000);
 
+  it('read every finding of one check, a page at a time', async () => {
+    const many: CheckAdapter = { id: 'many', title: 'Many', inputs: async () => [PCB],
+      run: async () => ({ verdict: 'fail', metrics: {}, assumptions: [],
+        items: Array.from({ length: 45 }, (_, i) => ({ severity: 'error' as const, message: `finding ${i}` })) }) };
+    const st = await studio({ checks: [many] });
+    expect((await agent(st, '/api/do/run_checks', { only: ['many'] })).status).toBe(200);
+    const first = (await agent(st, '/api/read/get_evidence', { check: 'many' })).data;
+    expect(first.items.map((i: { message: string }) => i.message).slice(0, 2)).toEqual(['finding 0', 'finding 1']);
+    expect(first.more).toBe(45 - first.items.length);
+    const next = (await agent(st, '/api/read/get_evidence', { check: 'many', offset: first.items.length })).data;
+    expect(next.items[0].message).toBe(`finding ${first.items.length}`);
+    const all = (await agent(st, '/api/read/get_evidence', { check: 'many', limit: 100 })).data;
+    expect(all.items).toHaveLength(45);
+    expect(all.more).toBeUndefined();
+  }, 60_000);
+
   it('pin threads to addresses and say when what they point at is gone', async () => {
     const st = await studio();
     await person(st, '/api/do/person_comment', { anchor: 'finding:where/u6-is-past', text: 'Why?' });
