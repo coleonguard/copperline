@@ -104,7 +104,7 @@ const me = await read('whoami');
 say(`Session ${me.name}: ${me.grants.join(', ')}${me.grants.includes('autopilot') ? '' : ' (no autopilot: the person accepts each step)'}`);
 const start = await read('board_summary');
 say(`Board ${me.project}: ${start.parts?.length ?? 0} parts to start with`);
-await call('set_focus', { note: `Building: ${DESCRIPTION}` });
+await call('set_focus', { note: start.parts?.length ? `Laying out ${me.project}` : `Building: ${DESCRIPTION}` });
 
 if (start.parts?.length) {
   say(`The board already has its parts: laying it out (steps 1-2 skipped)`);
@@ -143,23 +143,40 @@ await job('clean_silk', {});
 say('6. Check');
 let drc = (await call('run_checks', { only: ['drc', 'erc'] })).find((v) => v.check === 'drc');
 say(`  DRC: ${drc.verdict}, ${drc.headline?.value ?? '?'} ${drc.headline?.unit ?? ''}`);
+const unfixable = [];
 for (let round = 1; round <= 3 && drc.verdict !== 'pass'; round++) {
-  // Read the findings and pick the job that fixes each kind, as an agent does from the messages.
-  const full = await read('get_evidence', { check: 'drc' });
+  // Read every finding and pick the job that fixes each kind, as an agent does from the messages.
+  const full = await read('get_evidence', { check: 'drc', limit: 500 });
   const kinds = {};
   for (const f of full.items ?? []) {
-    const k = /unconnected|not connected/i.test(f.message) ? 'unconnected' : /silk/i.test(f.message) ? 'silkscreen'
+    const parts = [...f.message.matchAll(/ of ([A-Z]+[0-9]+)\b/g)].map((m) => m[1]);
+    const k = /unconnected|not connected|missing connection/i.test(f.message) ? 'unconnected'
+      : /silk/i.test(f.message) ? 'silkscreen'
+      // Two pads of one part too close: the footprint or the rules, not the routing.
+      : /clearance|hole/i.test(f.message) && parts.length >= 2 && new Set(parts).size === 1 && !/track|via/i.test(f.message) ? 'footprint'
       : /clearance|short|track|via|hole/i.test(f.message) ? 'copper' : 'other';
     (kinds[k] ??= []).push(f.message);
   }
   say(`  round ${round}: ${Object.entries(kinds).map(([k, v]) => `${v.length} ${k}`).join(', ')}`);
-  for (const m of kinds.other ?? []) say(`    ${m.slice(0, 140)}`);
-  if (kinds.copper) await job('repair_routes', {});
-  if (kinds.unconnected) await job('route', {});
-  if (kinds.silkscreen) await job('clean_silk', {});
+  for (const m of [...(kinds.other ?? []), ...(kinds.footprint ?? [])]) if (!unfixable.includes(m)) unfixable.push(m);
   if (!kinds.copper && !kinds.unconnected && !kinds.silkscreen) break;
+  const ran = [];
+  if (kinds.unconnected) ran.push(await job('route', {}));
+  if (kinds.copper) ran.push(await job('repair_routes', {}));
+  if (kinds.silkscreen) ran.push(await job('clean_silk', {}));
+  // A job that found nothing to change leaves no change behind: trying again would find the same.
+  if (!ran.some((j) => j.change)) {
+    for (const k of ['unconnected', 'copper', 'silkscreen']) for (const m of kinds[k] ?? []) if (!unfixable.includes(m)) unfixable.push(m);
+    say('  the jobs changed nothing: stopping here');
+    break;
+  }
   drc = (await call('run_checks', { only: ['drc'] })).find((v) => v.check === 'drc');
   say(`  DRC: ${drc.verdict}, ${drc.headline?.value ?? '?'} ${drc.headline?.unit ?? ''}`);
+}
+if (unfixable.length) {
+  say(`  ${unfixable.length} finding(s) the layout jobs could not fix:`);
+  for (const m of unfixable.slice(0, 8)) say(`    ${m.slice(0, 150)}`);
+  await call('comment', { anchor: 'check:drc', text: `${unfixable.length} DRC finding(s) the layout jobs could not fix (a footprint, rule or library, or no room to route). For example: ${unfixable[0].slice(0, 200)}` });
 }
 
 say('7. Export');
@@ -183,5 +200,5 @@ if (exported) {
   }
 }
 const end = await read('board_summary');
-await call('comment', { text: `Done: ${DESCRIPTION} ${end.parts.length} parts, ${end.tracks} tracks, ${end.vias} vias. DRC ${drc.verdict}.` });
+await call('comment', { text: `Done: ${start.parts?.length ? 'laid out the board:' : DESCRIPTION} ${end.parts.length} parts, ${end.tracks} tracks, ${end.vias} vias. DRC ${drc.verdict}.` });
 say(`Done in ${Math.round((Date.now() - t0) / 1000)} s; events seen: ${[...new Set(seen)].join(', ')}`);
