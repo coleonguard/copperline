@@ -197,6 +197,12 @@ class Route(unittest.TestCase):
         self.assertFalse(g.via_fits(*g.cell(11.5, 5.0), g.net_id["A"]))
         self.assertTrue(g.via_fits(*g.cell(11.7, 5.0), g.net_id["A"]))
 
+    def test_a_via_keeps_hole_to_hole_spacing_from_a_parts_drilled_holes(self):
+        # A connector's unplated peg, 1 mm across: a via's hole needs (1.0 + 0.3) / 2 + 0.5 = 1.15 mm between centres.
+        peg = part("J1", 10, 5, [pad("", None, 10, 5, w=1.0, h=1.0, layers=("F.Cu", "B.Cu"), drill=1.0)], w=1.2, h=1.2)
+        g = Grid(two_resistors([peg]), {**S, "hole_to_hole_mm": 0.5}, ["A", "B"], set(), set())
+        self.assertFalse(g.via_fits(*g.cell(11.1, 5.0), g.net_id["A"]))
+
     def test_same_input_same_result(self):
         b = two_resistors()
         self.assertEqual(run("route.py", {"board": b, "settings": S})[1]["ops"], run("route.py", {"board": b, "settings": S})[1]["ops"])

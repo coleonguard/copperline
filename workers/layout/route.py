@@ -36,6 +36,9 @@ WINDOWS_MM = (3.0, 10.0)
 MAX_EXPANSIONS = 150_000
 
 
+PAD_HOLE = "\0pad"  # a part's hole: no via's net matches it
+
+
 class Grid:
     def __init__(self, board: dict, s: dict, nets: list[str], skip_tracks: set[str], skip_vias: set[str]):
         self.s = s
@@ -64,12 +67,17 @@ class Grid:
         # Keep-outs: KiCad forbids any part of an item inside, so a track's centre keeps half its width away,
         # and a via's centre its radius (on every layer it passes through).
         self.no_via = set()
-        # Every drilled via, bucketed by millimetre: a new via keeps hole-to-hole spacing from all of them,
+        # Every drilled hole, bucketed by millimetre: a new via keeps hole-to-hole spacing from all of them,
         # and one exactly on a via of its own net is that via.
         self.holes: dict = {}
         for v in board["vias"]:
             if v["uuid"] not in skip_vias:
                 self.add_hole(v["x_mm"], v["y_mm"], v.get("drill_mm", s["drill_mm"]), v["net"])
+        # Parts' drilled holes too (pins and unplated pegs): never shared with a via, whatever their net.
+        for f in board["footprints"]:
+            for p in f["pads"]:
+                if p.get("drill_mm"):
+                    self.add_hole(p["x_mm"], p["y_mm"], p["drill_mm"], PAD_HOLE)
         for z in board.get("zones", []):
             ko = z.get("keepout")
             if not ko:
