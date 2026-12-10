@@ -9,10 +9,11 @@ import { pathToFileURL } from 'node:url';
 import { ALL_CHECKS, EvidenceStore, fetchLcscModel, modelCache, modelFetchPlan, runChecks } from '@copperline/checks';
 import { runStdio } from '@copperline/mcp';
 import { startServer } from '@copperline/server';
+import { discoverBoards } from '@copperline/workspace';
 import { newProject } from './new.js';
 
 const USAGE = `usage:
-  copperline serve <project dir> [--port N] [--open]   run the studio on 127.0.0.1
+  copperline serve [<project dir>] [--port N] [--open] run the studio on 127.0.0.1: its projects, or this folder's board
   copperline check <project dir> [--only erc,drc,...]  run checks; exit 0 only if all pass
   copperline models fetch <project dir> [--dry-run]    download 3D models KiCad lacks, from EasyEDA by LCSC number
   copperline mcp                                       MCP connector on stdio (for Claude Code, Cursor, ...)
@@ -58,16 +59,17 @@ export async function main(argv: string[], write: (s: string) => void = (s) => p
     }
     return views.every((v) => v.verdict === 'pass' || v.verdict === 'needs_bench') ? 0 : 1;
   }
-  if (cmd === 'serve' && rest[0]) {
+  if (cmd === 'serve') {
     const port = flag(rest, '--port');
+    const given = rest[0] && !rest[0].startsWith('--') ? resolve(rest[0]) : undefined;
     // An empty or new folder: start an empty board there, for an agent (or the person) to build up from a description.
-    const dir = resolve(rest[0]);
-    if (!existsSync(dir) || !readdirSync(dir).some((f) => f.endsWith('.kicad_pcb'))) {
-      if (await newProject(dir, undefined, {}, write) !== 0) return 1;
+    // A folder with boards in subfolders (a project) is opened as it is.
+    if (given && (!existsSync(given) || !discoverBoards(given).length)) {
+      if (await newProject(given, undefined, {}, write) !== 0) return 1;
     }
-    const s = await startServer({ dir: resolve(rest[0]), ...(port ? { port: Number(port) } : {}) });
-    const link = `${s.url}/?token=${s.token}`;
-    write(`Copperline is running for ${resolve(rest[0])}\nOpen ${link}\n`);
+    const s = await startServer({ ...(given ? { dir: given } : {}), ...(port ? { port: Number(port) } : {}) });
+    const link = `${s.url}/${s.board ? `p/${s.board}` : ''}?token=${s.token}`;
+    write(`Copperline is running${given ? ` for ${given}` : ''}\nOpen ${link}\n`);
     if (rest.includes('--open') && process.platform === 'darwin') execFile('open', [link]);
     const stop = () => { void s.close().then(() => process.exit(0)); };
     process.on('SIGINT', stop);

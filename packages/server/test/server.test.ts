@@ -140,7 +140,8 @@ describe('server', () => {
     expect(res.status).toBe(200);
     const r = (await res.json()) as { hash: string; url: string; missing: string[]; models: number };
     expect(r.missing).toContain('U1');
-    expect(r.url).toBe(`/api/3d/${r.hash}.glb`);
+    // The board's own path, so it stays right when the studio holds several boards.
+    expect(r.url).toMatch(new RegExp(`^/api/p/[a-z0-9-]+/[a-z0-9-]+/3d/${r.hash}\\.glb$`));
     const glb = await fetch(s.url + r.url + `?token=${s.token}`);
     expect(glb.status).toBe(200);
     expect(glb.headers.get('content-type')).toBe('model/gltf-binary');
@@ -161,7 +162,8 @@ describe('server', () => {
     const r = (await (await api('/api/3d')).json()) as { missing: string[]; parts: { ref: string; lcsc: string; url: string; matrix: number[] }[]; unplaced: { ref: string; reason: string }[] };
     expect(r.missing).toContain('U9');
     const u9 = r.parts.find((p) => p.ref === 'U9')!;
-    expect(u9.url).toBe('/api/3d/models/C2909890');
+    expect(u9.url).toMatch(/^\/api\/p\/[a-z0-9-]+\/[a-z0-9-]+\/3d\/models\/C2909890$/);
+    expect((await api(u9.url)).status).toBe(200);
     expect(u9.matrix).toHaveLength(16);
     expect(r.unplaced.find((p) => p.ref === 'U10')!.reason).toMatch(/not fetched/);
     const m = (await (await api(u9.url)).json()) as { obj: string; mtl: string };

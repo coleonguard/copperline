@@ -51,6 +51,8 @@ export interface Decl {
   who: 'agent' | 'person' | 'both';
   /** How approval works, said in the tool description ("Always a proposal the person accepts"). */
   approval?: string;
+  /** workspace: about projects and boards, answered by the studio itself, not by one board. Default: board. */
+  scope?: 'workspace';
 }
 
 export interface Feature {

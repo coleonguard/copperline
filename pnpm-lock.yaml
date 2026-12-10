@@ -114,6 +114,9 @@ importers:
       '@copperline/server':
         specifier: workspace:*
         version: link:../server
+      '@copperline/workspace':
+        specifier: workspace:*
+        version: link:../workspace
 
   packages/engine:
     dependencies:
@@ -159,6 +162,9 @@ importers:
       '@copperline/kicad-format':
         specifier: workspace:*
         version: link:../kicad-format
+      '@copperline/workspace':
+        specifier: workspace:*
+        version: link:../workspace
       playwright-core:
         specifier: 1.65.1
         version: 1.65.1

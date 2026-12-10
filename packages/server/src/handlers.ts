@@ -16,6 +16,7 @@ export class HttpError extends Error { constructor(readonly status: number, mess
 export type Principal = { kind: 'person' } | { kind: 'agent'; session: PublicSession; name: string };
 export interface Ctx { principal: Principal; author: Author; grants: Permission[] }
 export type Handler = (args: Record<string, unknown>, ctx: Ctx) => Promise<unknown>;
+export type Handlers = Record<string, Handler>;
 
 export interface Deps {
   project: Project;
@@ -35,6 +36,10 @@ export interface Deps {
   /** An agent is trying these edits on a scratch copy: the person sees them as a ghost. */
   onTrying?: (agent: string, ops: unknown[]) => void;
   layout: LayoutJobs;
+  /** Where the board sits in the workspace (project, board, the project's other boards). */
+  place?: () => { project: { id: string; name: string }; board: { id: string; name: string; path: string }; boards: { id: string; name: string }[] };
+  /** The board's API prefix (download links start with it). Default /api. */
+  apiBase?: string;
 }
 
 const LIMIT = 20;
@@ -512,7 +517,7 @@ export function makeHandlers(deps: Deps): { handlers: Record<string, Handler>; n
       if (failing.length && force !== true) throw new HttpError(409, `${failing.length} check(s) not passing: ${failing.join('; ')}. Fix them, or ask the person whether to export anyway.`);
       const commitId = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: deps.dir, encoding: 'utf8' }).trim();
       const r = await exportFab(deps.dir, { commit: commitId, checks: Object.fromEntries(views.map((v) => [v.check, shown(v)])), ...(failing.length ? { exported_with_failing: failing } : {}) });
-      return { ...r, download: `/api/out/${basename(r.zip)}` };
+      return { ...r, download: `${deps.apiBase ?? '/api'}/out/${basename(r.zip)}` };
     },
     refresh_stock: async () => refreshStock(deps.dir),
 
@@ -520,6 +525,7 @@ export function makeHandlers(deps: Deps): { handlers: Record<string, Handler>; n
     whoami: async (_a, ctx) => ({
       name: name(ctx), kind: ctx.principal.kind, ...(ctx.principal.kind === 'agent' ? { session: ctx.principal.session.id } : {}),
       grants: ctx.grants, missing: PERMISSIONS.filter((p) => !ctx.grants.includes(p)), project: basename(project.pcbFile, '.kicad_pcb'), studio: deps.version,
+      ...(deps.place ? { board: deps.place() } : {}),
     }),
     list_sessions: async () => ({ sessions: deps.sessions.list(), connected: deps.presence.list() }),
     create_session: async ({ name: n, grants }) => {
@@ -531,7 +537,8 @@ export function makeHandlers(deps: Deps): { handlers: Record<string, Handler>; n
   };
 
   // Every declaration has a handler, and nothing undeclared sneaks in.
-  const declared = FEATURES.flatMap((f) => f.decls.map((d) => d.name));
+  // Workspace calls (projects and boards) are the studio's own, not a board's.
+  const declared = FEATURES.flatMap((f) => f.decls.filter((d) => d.scope !== 'workspace').map((d) => d.name));
   const missing = declared.filter((n) => !handlers[n]);
   if (missing.length) throw new Error(`missing handler: ${missing.join(', ')}`);
   const extra = Object.keys(handlers).filter((n) => !declared.includes(n));

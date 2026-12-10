@@ -255,6 +255,40 @@ export const fab = defineFeature({
   ],
 });
 
+const projectId = z.string().min(1).describe('a project id from list_projects, e.g. "power-meter"');
+const boardId = z.string().min(1).describe('a board id within the project, e.g. "main" or "sensor"');
+
+export const projects = defineFeature({
+  id: 'projects',
+  events: [],
+  guidance: 'The studio holds projects; a project is one git repository with one or more boards (KiCad projects in folders). Every '
+    + 'other call works on one board: by default the one you chose with use_board, else the one the person has open. Start with '
+    + 'list_projects; use_board before working on another board. For a new product, create_project makes the repository and its '
+    + 'first board (and makes it yours); create_board adds a board to a project. Files are never deleted from here.',
+  decls: [
+    { name: 'list_projects', doc: 'Every project with its boards: parts, size, layers, last change, check verdicts (unknown until checked), and which board you and the person are on.',
+      input: {}, example: {}, permission: 'read', kind: 'read', who: 'both', scope: 'workspace' },
+    { name: 'use_board', doc: 'Work on this board from now on: every board call (reads, edits, jobs) goes to it. Returns its summary.',
+      input: { project: projectId, board: boardId.optional().describe('omit for the project\'s first board') }, example: { project: 'example', board: 'main' },
+      permission: 'read', kind: 'read', who: 'both', scope: 'workspace' },
+    { name: 'create_project', doc: 'A new project: a git repository in the studio\'s projects folder with a README and a first, empty board (outline only). It becomes your board.',
+      input: { name: z.string().min(1).max(80), description: z.string().max(500).optional(), board: z.string().min(1).max(60).optional().describe('the first board\'s name; default the project\'s'),
+        w_mm: z.number().positive().optional(), h_mm: z.number().positive().optional() },
+      example: { name: 'Example meter', description: 'A USB power meter', board: 'main' }, permission: 'apply', kind: 'design', who: 'both', scope: 'workspace' },
+    { name: 'create_board', doc: 'Add an empty board (outline only) to a project, in boards/<name>/, committed. It becomes your board.',
+      input: { project: projectId, name: z.string().min(1).max(60), w_mm: z.number().positive().optional(), h_mm: z.number().positive().optional() },
+      example: { project: 'example', name: 'display' }, permission: 'apply', kind: 'design', who: 'both', scope: 'workspace' },
+    { name: 'add_project', doc: 'Add a folder on this computer as a project; its boards are found in it. A folder that is not a git repository yet becomes one when a board is made in it.',
+      input: { dir: z.string().min(1), name: z.string().min(1).max(80).optional(), description: z.string().max(500).optional() }, example: { dir: '/nonexistent/example' },
+      permission: 'read', kind: 'design', who: 'person', scope: 'workspace' },
+    { name: 'update_project', doc: 'Rename a project, describe it, or pin it to the top.', input: { project: projectId, name: z.string().min(1).max(80).optional(),
+      description: z.string().max(500).optional(), pinned: z.boolean().optional() }, example: { project: 'example', pinned: true },
+      permission: 'read', kind: 'design', who: 'person', scope: 'workspace' },
+    { name: 'remove_project', doc: 'Take a project off the list. Its folder and files are kept.', input: { project: projectId }, example: { project: 'example' },
+      permission: 'read', kind: 'design', who: 'person', scope: 'workspace' },
+  ],
+});
+
 export const sessions = defineFeature({
   id: 'sessions',
   events: [],
@@ -271,7 +305,7 @@ export const sessions = defineFeature({
 });
 
 /** In order: the instructions follow it. */
-export const FEATURES: Feature[] = [board, build, checks, history, threads, feed, view, sight, layout, fab, sessions];
+export const FEATURES: Feature[] = [projects, board, build, checks, history, threads, feed, view, sight, layout, fab, sessions];
 
 const BY_NAME = new Map<string, Decl>(FEATURES.flatMap((f) => f.decls.map((d) => [d.name, d] as const)));
 export const decl = (name: string): Decl | undefined => BY_NAME.get(name);
