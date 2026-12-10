@@ -2,10 +2,10 @@
  * KiCad footprint libraries, and starting a board from nothing: what `copperline new`, `find_footprint`,
  * `get_footprint` and `add_parts` share.
  */
-import { execFile } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { promisify } from 'node:util';
 import { addParts, blankBoard, generateBoard, ORIGIN, parse, readBoard, type Board, type GenPart } from '@copperline/kicad-format';
 import type { Op } from '@copperline/engine';
@@ -143,7 +143,13 @@ export function partOps(board: Board, parts: GenPart[], size: { w_mm?: number; h
 }
 
 /** KiCad's default rules, used when a new project is given none. */
-export const DEFAULT_RULES = { net_settings: { classes: [{ name: 'Default', clearance: 0.2, track_width: 0.25, via_diameter: 0.6, via_drill: 0.3 }] } };
+/** Rules for JLCPCB's standard two-layer process (the ones TL-SN-002 uses), not KiCad's generic defaults, whose 0.25 mm
+ * hole clearance fails KiCad's own USB-C footprints. */
+export const DEFAULT_RULES = {
+  board: { design_settings: { rules: { min_clearance: 0.15, min_track_width: 0.15, min_via_diameter: 0.45, min_via_annular_width: 0.1, min_through_hole_diameter: 0.3,
+    min_hole_clearance: 0.15, min_hole_to_hole: 0.5, min_copper_edge_clearance: 0.3 } } },
+  net_settings: { classes: [{ name: 'Default', clearance: 0.2, track_width: 0.25, via_diameter: 0.6, via_drill: 0.3 }] },
+};
 
 /**
  * A new, empty project: a board with only an outline, design rules (another project's, or KiCad's defaults) and a git
@@ -162,7 +168,46 @@ export async function initProject(dir: string, opts: { name?: string; w_mm?: num
   if (!existsSync(join(dir, '.git'))) await git('init', '-q', '-b', 'main');
   // Commit as the person if git knows them; otherwise as Copperline, so the studio can start.
   const who = await git('config', 'user.name').then(() => [] as string[]).catch(() => ['-c', 'user.name=Copperline', '-c', 'user.email=studio@copperline.invalid']);
-  await git('add', '--', `${name}.kicad_pcb`, `${name}.kicad_pro`);
+  const board = readBoard(readFileSync(pcb, 'utf8'));
+  ensureLibTable(dir, board.footprints.map((f) => f.lib ?? ''));
+  await git('add', '--', `${name}.kicad_pcb`, `${name}.kicad_pro`, ...(existsSync(join(dir, 'fp-lib-table')) ? ['fp-lib-table'] : []));
   await git(...who, 'commit', '-q', '-m', `New board ${name}`);
   return pcb;
+}
+
+let kicadMajor: number | undefined;
+/** KiCad's major version, for its footprint-folder variable (KICAD10_FOOTPRINT_DIR). */
+function kicadVersion(): number {
+  if (kicadMajor === undefined) {
+    try {
+      const cli = process.env.KICAD_CLI ?? join(homedir(), 'Applications/KiCad/KiCad.app/Contents/MacOS/kicad-cli');
+      kicadMajor = Number(/^(\d+)/.exec(execFileSync(cli, ['version'], { encoding: 'utf8', timeout: 10_000 }).trim())?.[1]) || 10;
+    } catch { kicadMajor = 10; }
+  }
+  return kicadMajor;
+}
+
+/**
+ * Name every footprint library the board uses in the project's fp-lib-table, as a KiCad project does: KiCad run
+ * without one reports each part's library as missing. Project libraries are given relative to the project, KiCad's
+ * own through its footprint-folder variable. Entries already there are kept as they are. Returns the names added.
+ */
+export function ensureLibTable(dir: string, ids: string[]): string[] {
+  const file = join(dir, 'fp-lib-table');
+  const text = existsSync(file) ? readFileSync(file, 'utf8') : '(fp_lib_table\n\t(version 7)\n)\n';
+  const have = new Set([...text.matchAll(/\(name\s+"?([^")\s]+)"?\)/g)].map((m) => m[1]!));
+  const own = projectLibraries(dir);
+  const system = kicadLibrary();
+  const add: string[] = [];
+  for (const lib of [...new Set(ids.map((id) => id.split(':')[0]!).filter(Boolean))].sort()) {
+    if (have.has(lib)) continue;
+    const mine = own.find((d) => d.endsWith(`/${lib}.pretty`));
+    const uri = mine ? `\${KIPRJMOD}/${relative(dir, mine)}` : system && existsSync(join(system, `${lib}.pretty`)) ? `\${KICAD${kicadVersion()}_FOOTPRINT_DIR}/${lib}.pretty` : undefined;
+    if (!uri) continue;
+    add.push(`\t(lib\n\t\t(name "${lib}")\n\t\t(type "KiCad")\n\t\t(uri "${uri}")\n\t\t(options "")\n\t\t(descr "")\n\t)\n`);
+  }
+  if (!add.length) return [];
+  const end = text.lastIndexOf(')');
+  writeFileSync(file, text.slice(0, end) + add.join('') + text.slice(end));
+  return add.map((a) => /name "([^"]+)"/.exec(a)![1]!);
 }

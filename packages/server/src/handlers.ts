@@ -4,7 +4,7 @@ import { decl, FEATURES, parseAddress, PERMISSIONS, type Button, type Permission
 import { currentEvidence, exportFab, refreshStock, runChecks, type CheckAdapter, type EvidenceStore, type EvidenceView } from '@copperline/checks';
 import { migrateAnchor, type Activity, type ActionInput, type Anchor, type Author, type Op, type Project, type ScreenContext, type Thread } from '@copperline/engine';
 import type { Jobs } from './jobs.js';
-import { footprintInfo, partOps, resolveParts, searchFootprints, type PartSpec } from './library.js';
+import { ensureLibTable, footprintInfo, partOps, resolveParts, searchFootprints, type PartSpec } from './library.js';
 import { delta, deltaText, preview, type Delta } from './preview.js';
 import type { LayoutJob, LayoutJobs, LayoutKind, LayoutScope } from './layout.js';
 import type { PublicSession, Sessions } from './sessions.js';
@@ -345,6 +345,7 @@ export function makeHandlers(deps: Deps): { handlers: Record<string, Handler>; n
       try { ops = partOps(board(), found, { ...(num(w_mm) ? { w_mm: num(w_mm) } : {}), ...(num(h_mm) ? { h_mm: num(h_mm) } : {}) }); }
       catch (e) { throw new HttpError((e as { status?: number }).status ?? 400, (e as Error).message); }
       const nets = new Set(found.flatMap((p) => Object.values(p.pins)));
+      ensureLibTable(deps.dir, found.map((p) => p.footprint));
       return edit(ctx, ops, str(summary) ?? `Add ${found.length} part${found.length === 1 ? '' : 's'} on ${nets.size} net${nets.size === 1 ? '' : 's'}`);
     },
     set_outline: async ({ w_mm, h_mm, summary }, ctx) => {
@@ -482,7 +483,8 @@ export function makeHandlers(deps: Deps): { handlers: Record<string, Handler>; n
     },
 
     // layout jobs
-    place: async ({ refs, seed, iterations }, ctx) => startLayout('place', ctx, { ...strs('refs', refs) }, { ...(num(seed) !== undefined ? { seed: num(seed) } : {}), ...(num(iterations) ? { settings: { iterations: num(iterations) } } : {}) }),
+    place: async ({ refs, seed, iterations, edge_parts }, ctx) => startLayout('place', ctx, { ...strs('refs', refs) }, { ...(num(seed) !== undefined ? { seed: num(seed) } : {}),
+      settings: { ...(num(iterations) ? { iterations: num(iterations) } : {}), ...strs('edge_parts', edge_parts) } }),
     route: async ({ nets, refs, rip_up }, ctx) => startLayout('route', ctx, { ...strs('nets', nets), ...strs('refs', refs), ...(rip_up === true ? { rip_up: true } : {}) }),
     repair_routes: async (_a, ctx) => startLayout('repair', ctx, {}),
     clean_silk: async ({ refs }, ctx) => startLayout('silk', ctx, { ...strs('refs', refs) }),

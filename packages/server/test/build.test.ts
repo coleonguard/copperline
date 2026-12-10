@@ -1,4 +1,4 @@
-import { cpSync, mkdirSync, mkdtempSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
@@ -99,5 +99,32 @@ describe('building a board from nothing', () => {
     expect(r.data.state).toBe('applied');
     const xs = s.project.board().outline.flatMap((q) => [q.a[0], q.b[0]]);
     expect(Math.max(...xs) - Math.min(...xs)).toBeCloseTo(45, 6);
+  });
+});
+
+describe('footprint library table', () => {
+  // KiCad run without a library table flags every part "the current configuration does not include the footprint
+  // library"; the project's own fp-lib-table names each library the board uses, the way a KiCad project does.
+  it('lists each library the added parts come from, once, and keeps what was there', async () => {
+    const dir = await blank();
+    writeFileSync(join(dir, 'fp-lib-table'), '(fp_lib_table\n\t(version 7)\n\t(lib (name "mine") (type "KiCad") (uri "${KIPRJMOD}/mine.pretty") (options "") (descr ""))\n)\n');
+    s = await startServer({ dir, home: mkdtempSync(join(tmpdir(), 'cl-home-')), runOnStart: false, checks: [] });
+    const r = await call(s, await autopilotToken(s), '/api/do/add_parts', { parts: LDO });
+    expect(r.status).toBe(200);
+    const table = readFileSync(join(dir, 'fp-lib-table'), 'utf8');
+    expect(table).toContain('(name "mine")');
+    expect(table.match(/\(name "Capacitor_SMD"\)/g)).toHaveLength(1);
+    expect(table).toMatch(/\(name "Package_TO_SOT_SMD"\)\s*\(type "KiCad"\)\s*\(uri "\$\{KICAD\d+_FOOTPRINT_DIR\}\/Package_TO_SOT_SMD\.pretty"\)/);
+    expect((await call(s, s.token, '/api/read/get_history')).data.items?.[0]?.state ?? 'applied').toBe('applied'); // no outside edit
+  });
+});
+
+describe('a new project', () => {
+  it("starts from JLCPCB's standard process rules, not KiCad's generic defaults", async () => {
+    const dir = await blank();
+    const pro = JSON.parse(readFileSync(join(dir, 'ldo.kicad_pro'), 'utf8'));
+    // KiCad's 0.25 mm default hole clearance fails KiCad's own USB-C footprints (0.19 mm pad to peg hole).
+    expect(pro.board.design_settings.rules).toMatchObject({ min_hole_clearance: 0.15, min_through_hole_diameter: 0.3, min_copper_edge_clearance: 0.3, min_clearance: 0.15 });
+    expect(pro.net_settings.classes[0]).toMatchObject({ name: 'Default', clearance: 0.2, track_width: 0.25 });
   });
 });

@@ -193,7 +193,8 @@ export const layout = defineFeature({
     + 'rips up most of the routing. Place, then route what it ripped up.',
   decls: [
     { name: 'place', doc: 'Place parts by annealing (wire length, decoupling next to its IC, congestion), then legalise. Moves the parts given, or every unlocked part. Rips up the routing it breaks.',
-      input: { refs: z.array(z.string()).optional().describe('parts to move; others stay put'), seed: z.number().int().optional(), iterations: z.number().int().positive().optional() },
+      input: { refs: z.array(z.string()).optional().describe('parts to move; others stay put'), seed: z.number().int().optional(), iterations: z.number().int().positive().optional(),
+        edge_parts: z.array(z.string()).optional().describe('parts that must sit at the board edge (connectors and radio modules from KiCad\'s libraries are found on their own)') },
       example: { refs: ['C7'], iterations: 500 }, permission: 'propose', kind: 'job', who: 'both', approval: 'Ends as a proposal the person accepts or rejects, unless your session has autopilot.' },
     { name: 'route', doc: 'Route open connections with a maze router (both layers, vias, net-class widths). The nets given, the nets of the parts given, or every net; rip_up redoes their routing from scratch. Poured nets are left to the pour.',
       input: { nets: z.array(z.string()).optional(), refs: z.array(z.string()).optional(), rip_up: z.boolean().optional() },
