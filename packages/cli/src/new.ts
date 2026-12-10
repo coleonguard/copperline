@@ -1,6 +1,6 @@
 /** `copperline new`: a KiCad project, empty or from a netlist, its footprints taken from KiCad libraries. */
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
+import { dirname, join, relative } from 'node:path';
 import { generateBoard } from '@copperline/kicad-format';
 import { initProject, kicadLibrary, resolveParts, type PartSpec } from '@copperline/server';
 
@@ -26,11 +26,20 @@ export async function newProject(out: string, netlistFile: string | undefined, o
   const near = existsSync(base) ? readdirSync(base).filter((f) => f.endsWith('.pretty')).map((f) => join(base, f)) : [];
   const libs = opts.libs ?? [];
   const specs: PartSpec[] = Object.entries(n.parts).filter(([, p]) => p.footprint).map(([ref, p]) => ({ ref, footprint: p.footprint, ...(p.value ? { value: p.value } : {}), pins: p.pins ?? {} }));
-  const { parts, missing } = resolveParts(out, specs, libs, near);
+  const { parts, missing, files } = resolveParts(out, specs, libs, near);
   if (missing.length) {
     const system = kicadLibrary();
     write(`${missing.join('\n')}\nLook in: ${[...libs, ...near, ...(system ? [system] : [])].join(', ') || 'no libraries'} (add --lib <folder of .pretty libraries>)\n`);
     return 1;
+  }
+  // Footprints from a library outside the project (not KiCad's own) are copied into it, so the project opens anywhere.
+  const system = kicadLibrary();
+  const inside = (root: string | undefined, f: string) => !!root && !relative(root, f).startsWith('..');
+  for (const [id, file] of Object.entries(files)) {
+    const [lib, fp] = id.split(':');
+    if (!lib || !fp || inside(out, file) || inside(system, file)) continue;
+    mkdirSync(join(out, 'libs', `${lib}.pretty`), { recursive: true });
+    copyFileSync(file, join(out, 'libs', `${lib}.pretty`, `${fp}.kicad_mod`));
   }
   const g = generateBoard({ name, parts, ...(opts.w_mm ? { w_mm: opts.w_mm } : {}), ...(opts.h_mm ? { h_mm: opts.h_mm } : {}) });
   const pcb = await initProject(out, { name, board: g.text, ...(rules ? { rules } : {}) });

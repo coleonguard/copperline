@@ -32,6 +32,21 @@ describe('copperline new', () => {
     expect(o.text()).toMatch(/2 parts/);
   });
 
+  it('copies footprints from a library outside the project into it, and names it in fp-lib-table', async () => {
+    const src = netlist();
+    const lib = mkdtempSync(join(tmpdir(), 'cl-lib-'));
+    mkdirSync(join(lib, 'mine.pretty'));
+    cpSync(join(mods, 'SOT-23-5.kicad_mod'), join(lib, 'mine.pretty', 'LDO-5.kicad_mod'));
+    const n = JSON.parse(readFileSync(join(src, 'n.json'), 'utf8'));
+    n.parts.U1.footprint = 'mine:LDO-5';
+    writeFileSync(join(src, 'n.json'), JSON.stringify(n));
+    const out = join(src, 'board');
+    const o = capture();
+    expect(await main(['new', out, '--netlist', join(src, 'n.json'), '--lib', lib], o.write)).toBe(0);
+    expect(existsSync(join(out, 'libs', 'mine.pretty', 'LDO-5.kicad_mod'))).toBe(true);
+    expect(readFileSync(join(out, 'fp-lib-table'), 'utf8')).toMatch(/\(name "mine"\)[\s\S]*\$\{KIPRJMOD\}\/libs\/mine\.pretty/);
+  });
+
   it('names a footprint it cannot find, and writes nothing', async () => {
     const src = netlist();
     const n = JSON.parse(readFileSync(join(src, 'n.json'), 'utf8'));

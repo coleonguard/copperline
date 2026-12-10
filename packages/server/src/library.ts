@@ -95,10 +95,11 @@ export function footprintInfo(dir: string, id: string) {
 export interface PartSpec { ref: string; footprint: string; value?: string; pins?: Record<string, string> }
 
 /** Library footprints for a netlist, or the list of what could not be found or read. */
-export function resolveParts(dir: string, specs: PartSpec[], extra: string[] = [], near: string[] = []): { parts: GenPart[]; missing: string[] } {
+export function resolveParts(dir: string, specs: PartSpec[], extra: string[] = [], near: string[] = []): { parts: GenPart[]; missing: string[]; files: Record<string, string> } {
   const own = [...near, ...projectLibraries(dir)];
   const parts: GenPart[] = [];
   const missing: string[] = [];
+  const files: Record<string, string> = {};
   const seen = new Set<string>();
   for (const p of specs) {
     if (seen.has(p.ref)) { missing.push(`${p.ref}: listed twice`); continue; }
@@ -106,9 +107,10 @@ export function resolveParts(dir: string, specs: PartSpec[], extra: string[] = [
     const mod = findMod(p.footprint, extra, own);
     if (!mod) { missing.push(`${p.ref}: ${p.footprint} not found`); continue; }
     try { parse(mod.text); } catch (e) { missing.push(`${p.ref}: ${mod.file} does not parse (${(e as Error).message})`); continue; }
+    files[p.footprint] = mod.file;
     parts.push({ ref: p.ref, value: p.value ?? '', footprint: p.footprint, mod: mod.text, pins: Object.fromEntries(Object.entries(p.pins ?? {}).map(([k, v]) => [String(k), String(v)])) });
   }
-  return { parts, missing };
+  return { parts, missing, files };
 }
 
 const outlineBox = (b: Board): [number, number, number, number] | undefined => {
