@@ -80,11 +80,11 @@ function ProjectRow({ p, now_ms, onChanged }: { p: WorkspaceProject; now_ms: num
         <span className="grow" />
         <span className="dim small">{plural(p.boards.length, 'board')} · opened {ago(opened, now_ms)}</span>
         <button className={`link${p.pinned ? ' on' : ''}`} aria-pressed={!!p.pinned} data-tip={p.pinned ? 'Unpin' : 'Keep at the top'}
-          onClick={() => { void api.updateProject(p.id, { pinned: !p.pinned }).then(onChanged); }}>{p.pinned ? 'Pinned' : 'Pin'}</button>
+          onClick={() => { void api.updateProject(p.id, { pinned: !p.pinned }).then(onChanged, onChanged); }}>{p.pinned ? 'Pinned' : 'Pin'}</button>
         {confirm ? (
           <span className="row">
             <span className="mut small">Take {p.name} off the list? Its files stay.</span>
-            <button className="tb" onClick={() => { void api.removeProject(p.id).then(onChanged); }}>Remove</button>
+            <button className="tb" onClick={() => { void api.removeProject(p.id).then(onChanged, onChanged); }}>Remove</button>
             <button className="link" onClick={() => setConfirm(false)}>Keep</button>
           </span>
         ) : <button className="link" onClick={() => setConfirm(true)} data-tip="Take it off this list. The folder and its files are kept.">Remove</button>}

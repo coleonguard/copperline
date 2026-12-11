@@ -49,6 +49,7 @@ export function History({ history, outside, board = null, now_ms, onUndo, onAcce
   }, [count, thinking]);
   return (
     <aside className="history" aria-label="History">
+      <div className="history-scroll">
       <div className="cap">Activity</div>
       <AnimatePresence initial={false}>
         {outside ? (
@@ -60,7 +61,7 @@ export function History({ history, outside, board = null, now_ms, onUndo, onAcce
         ) : null}
         {pending.map((c) => (
           <motion.div key={c.id} layout className={`card${c.state === 'out_of_date' ? ' stale' : ''}`} initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, height: 0 }} transition={{ duration: 0.5, ease }}>
+            exit={{ opacity: 0, height: 0, overflow: 'hidden' }} transition={{ duration: 0.5, ease }}>
             <div className="row"><span>{c.summary}</span><span className="dim mono">{authorTag(c.author)}</span></div>
             <div className="mut">{c.ops.length > 3 ? opsSummary(c.ops) : c.ops.map((op) => describeOp(op, board)).join('. ')}</div>
             {c.state === 'out_of_date' ? (
@@ -147,6 +148,7 @@ export function History({ history, outside, board = null, now_ms, onUndo, onAcce
         ) : null}
         {items.length === 0 && pending.length === 0 && !outside ? <li className="empty dim"><span /><span className="row tight">Nothing yet<Info text="Changes and conversations with the agent appear here." /></span></li> : null}
       </ol>
+      </div>
       {onMessage ? (
         <div className="compose">
           <Composer placeholder="Message the agent" onSend={onMessage} />

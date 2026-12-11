@@ -99,7 +99,9 @@ button { font: inherit; color: inherit; }
 .clamp { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.45; }
 
 /* Activity column: history and chat in one stream, composer at the foot */
-.history { padding-bottom: 0; }
+.history { padding-bottom: 0; overflow: hidden; gap: 0; }
+/* The activity scrolls on its own; the composer sits below it, never over it. */
+.history-scroll { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 22px; margin: 0 -20px; padding: 0 20px 14px; }
 .history .timeline { flex: 1; }
 .timeline li.msg { grid-template-columns: 40px 1fr; }
 .timeline li.msg .messages li { gap: 4px; }
@@ -107,7 +109,7 @@ button { font: inherit; color: inherit; }
 .thread-row .thread-link:hover { text-decoration: underline; text-decoration-color: #4A4E54; text-underline-offset: 3px; }
 .thread-row.resolved { opacity: .55; }
 .pin-dot { width: 9px; height: 9px; border-radius: 50% 50% 50% 0; background: #ECECEC; transform: rotate(0deg); flex: none; }
-.compose { position: sticky; bottom: 0; margin: 0 -20px; padding: 14px 20px 18px; background: linear-gradient(180deg, rgba(8, 9, 10, 0), #08090A 22%); display: flex; flex-direction: column; gap: 8px; }
+.compose { flex: none; margin: 0 -20px; padding: 12px 20px 18px; border-top: 1px solid #16181B; background: #08090A; display: flex; flex-direction: column; gap: 8px; }
 .composer { width: 100%; resize: none; min-height: 40px; max-height: 140px; field-sizing: content; background: #0E0F11; color: #ECECEC; border: 1px solid #26292D; border-radius: 8px;
   padding: 10px 12px; font: 13px/1.45 Inter, sans-serif; outline: none; transition: border-color .2s; }
 .composer:focus { border-color: #5A5F66; }

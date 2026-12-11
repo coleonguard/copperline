@@ -26,7 +26,7 @@ export function Connect({ agents, onClose }: { agents: Presence[]; onClose: () =
   useEffect(() => {
     const away = (e: MouseEvent) => {
       const t = e.target as Element | null;
-      if (t && !root.current?.contains(t) && !t.closest?.('[aria-controls="connect-panel"]')) onClose();
+      if (t && !root.current?.contains(t) && !t.closest?.('[data-toggles="connect-panel"]')) onClose();
     };
     window.addEventListener('mousedown', away);
     return () => window.removeEventListener('mousedown', away);

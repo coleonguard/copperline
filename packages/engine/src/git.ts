@@ -22,7 +22,9 @@ export const repoPrefix = (dir: string): Promise<string> => git(dir, 'rev-parse'
  */
 export async function dirtyDesignFiles(dir: string, exclude: readonly string[] = []): Promise<string[]> {
   // -z: paths unquoted and NUL-separated (non-ASCII names, renames). Git reports them from the repository's root.
-  const { stdout } = await run('git', ['status', '--porcelain', '-z', '--', '*.kicad_pcb', '*.kicad_sch', '*.kicad_pro', ...excluding(exclude)], { cwd: dir, maxBuffer: 64 * 1024 * 1024 });
+  // --no-optional-locks: status would otherwise refresh the index under index.lock, and a commit the studio
+  // makes in the same repository at that moment fails ("index.lock: File exists").
+  const { stdout } = await run('git', ['--no-optional-locks', 'status', '--porcelain', '-z', '--', '*.kicad_pcb', '*.kicad_sch', '*.kicad_pro', ...excluding(exclude)], { cwd: dir, maxBuffer: 64 * 1024 * 1024 });
   const prefix = await repoPrefix(dir);
   const recs = stdout.split('\0').filter(Boolean);
   const files: string[] = [];

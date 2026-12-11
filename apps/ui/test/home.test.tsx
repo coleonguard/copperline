@@ -125,3 +125,26 @@ describe('long project names', () => {
     expect(name.getAttribute('data-tip')).toBe(long);
   });
 });
+
+describe('a project that is already gone', () => {
+  it('pinning it just reloads the list, with no unhandled error', async () => {
+    ws = { projects: [project('kit', { name: 'Kit' })], you: null, person: null, projects_root: '/r', store: 'file' };
+    const unhandled: unknown[] = [];
+    const onUnhandled = (e: unknown) => unhandled.push(e);
+    process.on('unhandledRejection', onUnhandled);
+    vi.stubGlobal('fetch', vi.fn(async (path: string) => {
+      calls.push({ path });
+      if (path.endsWith('/update_project')) return new Response(JSON.stringify({ error: 'no project kit' }), { status: 404, headers: { 'content-type': 'application/json' } });
+      return new Response(JSON.stringify(path === '/api/read/list_projects' ? ws : { ok: true }), { headers: { 'content-type': 'application/json' } });
+    }));
+    try {
+      render(<Home />);
+      await screen.findByText('Kit');
+      const before = calls.filter((c) => c.path === '/api/read/list_projects').length;
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Pin' })); });
+      await new Promise((r) => setTimeout(r, 20));
+      expect(unhandled).toEqual([]);
+      expect(calls.filter((c) => c.path === '/api/read/list_projects').length).toBeGreaterThan(before);
+    } finally { process.off('unhandledRejection', onUnhandled); }
+  });
+});

@@ -149,12 +149,32 @@ describe('one popover at a time', () => {
     vi.doMock('../src/api', () => ({ act: vi.fn(async () => ({ sessions: [] })) }));
     const { Connect } = await import('../src/panels/Connect');
     const onClose = vi.fn();
-    render(<div><button aria-controls="connect-panel">Connect agent</button><button>main ▾</button><Connect agents={[]} onClose={onClose} /></div>);
+    render(<div><button data-toggles="connect-panel">Connect agent</button><button>main ▾</button><Connect agents={[]} onClose={onClose} /></div>);
     fireEvent.mouseDown(screen.getByLabelText('Agent name'));
     fireEvent.mouseDown(screen.getByRole('button', { name: 'Connect agent' }));
     expect(onClose).not.toHaveBeenCalled();
     fireEvent.mouseDown(screen.getByRole('button', { name: 'main ▾' }));
     expect(onClose).toHaveBeenCalledTimes(1);
     vi.doUnmock('../src/api');
+  });
+
+  it("marks the top bar's Connect button as its toggle without pointing ARIA at a panel that is not there", async () => {
+    const { TopBar } = await import('../src/panels/TopBar');
+    render(<TopBar project={{ name: 'P' }} mode="watch" focus={null} history={[]} connected now_ms={0} onTakeOver={noop} onHandBack={noop} onConnect={noop} />);
+    const b = screen.getByRole('button', { name: 'Connect agent' });
+    expect(b.getAttribute('aria-controls')).toBeNull();
+    expect(b.getAttribute('data-toggles')).toBe('connect-panel');
+  });
+});
+
+describe('the activity column', () => {
+  it('scrolls the activity in its own area, so nothing slides under the composer', () => {
+    const { container } = render(<History history={[change({ id: 'p', state: 'proposed' })]} outside={null} now_ms={0} onAccept={noop} onReject={noop} onDiff={noop} onAdopt={noop} threads={[]} listening={false} onMessage={noop} />);
+    const scroll = container.querySelector('.history-scroll')!;
+    expect(scroll).toBeTruthy();
+    expect(scroll.querySelector('.timeline')).toBeTruthy();
+    expect(scroll.querySelector('.card')).toBeTruthy();
+    expect(scroll.querySelector('.compose')).toBeNull();
+    expect(container.querySelector('.history > .compose')).toBeTruthy();
   });
 });
