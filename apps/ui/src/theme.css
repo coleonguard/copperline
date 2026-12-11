@@ -346,6 +346,7 @@ label.run-item { position: relative; cursor: pointer; display: block; }
 .home .prow { display: flex; flex-direction: column; gap: 10px; padding: 20px 0 6px; border-top: 1px solid #16181B; }
 .home .phead { display: flex; align-items: baseline; gap: 14px; }
 .home .pname { font-size: 15px; font-weight: 600; letter-spacing: -.01em; }
+.home .phead .pname { min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .home .pdir { margin-top: -6px; }
 .home .bgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(232px, 1fr)); gap: 12px; }
 .bcard { display: flex; flex-direction: column; gap: 4px; padding: 12px; border: 1px solid #1B1D20; border-radius: 8px; background: #0B0C0D; color: #ECECEC; text-decoration: none; text-align: left; cursor: pointer; transition: border-color .2s, background .2s; min-height: 236px; }

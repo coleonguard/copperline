@@ -160,9 +160,13 @@ export const DEFAULT_RULES = {
 /** What a Copperline repository leaves out: caches it rebuilds, KiCad's per-person view settings, exported packages. */
 export const GITIGNORE = '# Made by Copperline\n.copperline-cache/\n*.kicad_prl\ncopperline/out/\n*-backups/\n*.lck\n';
 
+/** A board's file name from the name the person gave: letters of any script kept, the rest dashes, none at the ends. */
+export const fileName = (name: string): string =>
+  name.normalize('NFC').replace(/[^\p{L}\p{N}._-]+/gu, '-').replace(/^[-.]+|-+$/g, '') || 'board';
+
 export async function initProject(dir: string, opts: { name?: string; w_mm?: number; h_mm?: number; rules?: Record<string, unknown>; board?: string } = {}): Promise<string> {
   if (existsSync(dir) && readdirSync(dir).some((f) => f.endsWith('.kicad_pcb'))) throw new Error(`${dir} already has a board`);
-  const name = (opts.name ?? dir.split('/').filter(Boolean).pop() ?? 'board').replace(/[^\w.-]+/g, '-');
+  const name = fileName(opts.name ?? dir.split('/').filter(Boolean).pop() ?? 'board');
   mkdirSync(dir, { recursive: true });
   const pcb = join(dir, `${name}.kicad_pcb`);
   writeFileSync(pcb, opts.board ?? blankBoard(name, opts.w_mm ?? 50, opts.h_mm ?? 40));

@@ -44,6 +44,18 @@ describe('KiCad checks', () => {
     expect(v!.metrics.warnings!.value).toBe(1);
   });
 
+  it('is unknown, never pass, on a board with nothing placed, and says why', async () => {
+    const { mkdtempSync, writeFileSync } = await import('node:fs');
+    const dir = mkdtempSync((await import('node:os')).tmpdir() + '/cl-blank-');
+    writeFileSync(dir + '/main.kicad_pcb', '(kicad_pcb (version 20240108) (generator "pcbnew") (general (thickness 1.6)) (layers (0 "F.Cu" signal) (31 "B.Cu" signal) (44 "Edge.Cuts" user)) (gr_rect (start 0 0) (end 50 40) (stroke (width 0.1) (type default)) (fill none) (layer "Edge.Cuts")))\n');
+    const [d, e] = await runChecks(dir, [drc, erc], new EvidenceStore(dir));
+    expect(d!.verdict).toBe('unknown');
+    expect(d!.items.map((i) => i.message)).toEqual([expect.stringMatching(/nothing placed/i)]);
+    expect(e!.verdict).toBe('unknown');
+    expect(e!.items.map((i) => i.message)).toEqual([expect.stringMatching(/no schematic yet/i)]);
+    expect(e!.items[0]!.message).not.toMatch(/expected one|found 0/);
+  });
+
   it('is unknown, never pass, when kicad-cli is missing', async () => {
     const dir = tempCopy();
     const old = process.env.KICAD_CLI;

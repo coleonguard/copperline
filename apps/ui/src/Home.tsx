@@ -75,7 +75,7 @@ function ProjectRow({ p, now_ms, onChanged }: { p: WorkspaceProject; now_ms: num
   return (
     <section className="prow" data-project={p.id}>
       <header className="phead">
-        <span className="pname">{p.name}</span>
+        <span className="pname" data-tip={p.name}>{p.name}</span>
         {p.description ? <span className="mut">{p.description}</span> : null}
         <span className="grow" />
         <span className="dim small">{plural(p.boards.length, 'board')} · opened {ago(opened, now_ms)}</span>

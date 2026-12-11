@@ -42,6 +42,24 @@ describe('a studio with projects', () => {
     expect(ws.person).toBe('power-meter/main');
   }, 60_000);
 
+  it('keeps the letters of a board name the person typed (accents included) and drops only what a file name cannot hold', async () => {
+    s = await startServer({ home: home(), runOnStart: false, checks: [] });
+    await post('/api/do/create_project', { name: 'Zürich Café', board: 'Zürich' }, s.token);
+    await post('/api/do/create_board', { project: 'zurich-cafe', name: '<b>x</b>' }, s.token);
+    const ws = (await (await get('/api/workspace', s.token)).json()) as any;
+    expect(ws.projects[0].boards.map((b: { name: string }) => b.name).sort()).toEqual(['Zürich', 'b-x-b']);
+  }, 60_000);
+
+  it('says a board has no schematic yet instead of counting files', async () => {
+    s = await startServer({ home: home(), runOnStart: false, checks: [] });
+    await post('/api/do/create_project', { name: 'Blank', board: 'main' }, s.token);
+    const r = await get('/api/p/blank/main/schematic.svg', s.token);
+    expect(r.status).toBe(404);
+    const body = (await r.json()) as { error: string };
+    expect(body.error).toMatch(/no schematic yet/i);
+    expect(body.error).not.toMatch(/expected one|found 0/);
+  }, 60_000);
+
   it('serves each board at its own path, and each agent works on the board it chose', async () => {
     s = await startServer({ home: home(), runOnStart: false, checks: [] });
     await post('/api/do/create_project', { name: 'Kit', board: 'sensor' }, s.token);

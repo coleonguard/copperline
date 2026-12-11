@@ -47,7 +47,7 @@ export function TopBar({ project, place = null, mode, focus, history, connected,
             onClick={() => onFollow(!follow)}>{follow ? 'Following' : 'Follow'}</button> : null}
         </span>
       ) : null}
-      {onConnect ? <button className="tb" onClick={onConnect}>Connect agent</button> : null}
+      {onConnect ? <button className="tb" aria-controls="connect-panel" onClick={onConnect}>Connect agent</button> : null}
       {mode === 'watch' ? <button className="tb" onClick={onTakeOver} data-tip="Edit yourself; the agent's changes become proposals">Take over</button> : <button className="tb solid" onClick={onHandBack} data-tip="Let the agent apply changes again">Hand back</button>}
     </header>
   );

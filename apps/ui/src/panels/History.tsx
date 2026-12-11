@@ -25,6 +25,8 @@ interface Props {
   onOpenThread?: (id: string) => void;
   onAct?: (thread: string, message: string, index: number) => void;
   agentName?: string | null;
+  /** The agent's work right now, as the top bar says it (between calls it is still working, not listening). */
+  working?: string | null;
   tools?: ToolCall[];
   agents?: Presence[];
   /** Layout jobs, running and recent. */
@@ -32,7 +34,7 @@ interface Props {
 }
 const ease = [0.2, 0.8, 0.2, 1] as const;
 
-export function History({ history, outside, board = null, now_ms, onUndo, onAccept, onReject, onDiff, onAdopt, threads = [], listening = false, onMessage, onOpenThread, onAct, agentName, tools = [], agents = [], layout = [] }: Props) {
+export function History({ history, outside, board = null, now_ms, onUndo, onAccept, onReject, onDiff, onAdopt, threads = [], listening = false, onMessage, onOpenThread, onAct, agentName, tools = [], agents = [], layout = [], working = null }: Props) {
   // Choices offered in a thread are answered there, with its buttons.
   const pending = history.filter((c) => (c.state === 'proposed' || c.state === 'out_of_date') && !c.thread);
   const items = activity(history, threads, tools, layout);
@@ -148,8 +150,9 @@ export function History({ history, outside, board = null, now_ms, onUndo, onAcce
       {onMessage ? (
         <div className="compose">
           <Composer placeholder="Message the agent" onSend={onMessage} />
-          <span className="dim small row tight hint">{listening ? <span>{agentName ?? 'Agent'} listening</span> : <span>No agent listening</span>}
+          <span className="dim small row tight hint">{listening ? <span>{agentName ?? 'Agent'} listening</span> : working ? <span>{agentName ?? 'Agent'} working · not listening</span> : <span>No agent listening</span>}
             <Info text={listening ? 'Messages here go to the agent. Press C to comment on a spot on the board.'
+              : working ? 'Your message waits here until the agent listens again.'
               : 'Ask yours to work with you in Copperline, or connect one from the top bar.'} /></span>
         </div>
       ) : null}

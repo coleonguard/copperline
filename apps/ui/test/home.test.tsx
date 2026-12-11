@@ -115,3 +115,13 @@ describe('the board top bar', () => {
     expect(screen.queryByRole('menu')).toBeNull();
   });
 });
+
+describe('long project names', () => {
+  it('keep to one line on the dashboard, with the whole name on hover', async () => {
+    const long = 'Environmental sensor node with a very long descriptive name for testing layouts';
+    ws = { projects: [project('env', { name: long })], store: 'file' } as unknown as Workspace;
+    render(<Home />);
+    const name = await screen.findByText(long, { selector: '.pname' });
+    expect(name.getAttribute('data-tip')).toBe(long);
+  });
+});

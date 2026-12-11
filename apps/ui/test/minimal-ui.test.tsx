@@ -135,3 +135,26 @@ describe('permission presets in Connect', () => {
     vi.doUnmock('../src/api');
   });
 });
+
+describe('what the agent is doing, said once', () => {
+  it('says the agent is working in the composer too, not "No agent listening" under a header that says working', () => {
+    render(<History history={[]} outside={null} now_ms={0} onAccept={noop} onReject={noop} onDiff={noop} onAdopt={noop} threads={[]} listening={false} working="working" agentName="sweep-agent" onMessage={noop} />);
+    expect(screen.queryByText('No agent listening')).toBeNull();
+    expect(screen.getByText(/sweep-agent working/)).toBeTruthy();
+  });
+});
+
+describe('one popover at a time', () => {
+  it('closes Connect on a press outside it (the board switcher opening would sit under it), but not on its own toggle', async () => {
+    vi.doMock('../src/api', () => ({ act: vi.fn(async () => ({ sessions: [] })) }));
+    const { Connect } = await import('../src/panels/Connect');
+    const onClose = vi.fn();
+    render(<div><button aria-controls="connect-panel">Connect agent</button><button>main ▾</button><Connect agents={[]} onClose={onClose} /></div>);
+    fireEvent.mouseDown(screen.getByLabelText('Agent name'));
+    fireEvent.mouseDown(screen.getByRole('button', { name: 'Connect agent' }));
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.mouseDown(screen.getByRole('button', { name: 'main ▾' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    vi.doUnmock('../src/api');
+  });
+});

@@ -61,11 +61,15 @@ function summarise(violations: KiViolation[], check: string, dir: string, onBoar
 
 const isLib = (r: string): boolean => r.startsWith('libraries/');
 
+/** Nothing to judge yet: unknown, with the reason, never a pass. */
+const nothingYet = (why: string): CheckResult => ({ verdict: 'unknown', metrics: {}, items: [{ severity: 'warning', message: why }], assumptions: [] });
+
 export const erc: CheckAdapter = {
   id: 'erc',
   title: 'ERC',
   inputs: async (dir) => filesMatching(dir, (r) => r.endsWith('.kicad_sch') || r === 'sym-lib-table' || (isLib(r) && r.endsWith('.kicad_sym')) || r === WAIVERS_FILE || r.endsWith('.kicad_pro')),
   run: async (dir) => {
+    if (!filesMatching(dir, (r) => !r.includes('/') && r.endsWith('.kicad_sch')).length) return nothingYet('No schematic yet: ERC checks the board\'s .kicad_sch once it has one');
     const report = await kicadJson(['sch', 'erc', join(dir, one(dir, '.kicad_sch'))]);
     const sheets = (report.sheets ?? []) as { violations: KiViolation[] }[];
     return summarise(sheets.flatMap((s) => s.violations), 'erc', dir, false);
@@ -77,6 +81,8 @@ export const drc: CheckAdapter = {
   title: 'DRC',
   inputs: async (dir) => filesMatching(dir, (r) => /\.(kicad_pcb|kicad_sch|kicad_pro|kicad_dru)$/.test(r) || r === 'fp-lib-table' || r === 'sym-lib-table' || (isLib(r) && /\.(kicad_mod|kicad_sym)$/.test(r)) || r === WAIVERS_FILE),
   run: async (dir) => {
+    // An outline with nothing on it passes trivially; that says nothing about a board, so it is not a pass.
+    if (!/\(footprint\s/.test(readFileSync(join(dir, one(dir, '.kicad_pcb')), 'utf8'))) return nothingYet('Nothing placed yet: DRC has no parts or copper to check');
     const report = await kicadJson(['pcb', 'drc', '--schematic-parity', '--refill-zones', join(dir, one(dir, '.kicad_pcb'))]);
     const list = (k: string): KiViolation[] => (report[k] as KiViolation[] | undefined) ?? [];
     const all = [...list("violations"), ...list("unconnected_items"), ...list("schematic_parity")];

@@ -1,5 +1,5 @@
 import { DEFAULT_GRANTS, PERMISSION_HELP, PERMISSIONS, PRESETS, presetOf, type Permission } from '@copperline/agent-api';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { act } from '../api';
 import type { Presence } from '../types';
 import { Info } from '../ui/Info';
@@ -21,11 +21,21 @@ export function Connect({ agents, onClose }: { agents: Presence[]; onClose: () =
     act<{ sessions: Session[] }>('list_sessions').then((r) => setSessions(r.sessions), (e: Error) => setError(e.message));
   }, []);
   useEffect(load, [load]);
+  // A press anywhere else closes it (its own toggle in the top bar excepted), so it never sits over another popover.
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const away = (e: MouseEvent) => {
+      const t = e.target as Element | null;
+      if (t && !root.current?.contains(t) && !t.closest?.('[aria-controls="connect-panel"]')) onClose();
+    };
+    window.addEventListener('mousedown', away);
+    return () => window.removeEventListener('mousedown', away);
+  }, [onClose]);
   const run = (p: Promise<unknown>) => p.then(() => { setError(null); load(); }, (e: Error) => setError(e.message));
   const toggle = (list: Permission[], p: Permission): Permission[] => (list.includes(p) ? list.filter((x) => x !== p) : [...list, p]);
 
   return (
-    <div className="connect" role="dialog" aria-label="Connect an agent" onKeyDown={(e) => e.key === 'Escape' && onClose()}>
+    <div ref={root} id="connect-panel" className="connect" role="dialog" aria-label="Connect an agent" onKeyDown={(e) => e.key === 'Escape' && onClose()}>
       <div className="row head">
         <h3 className="row tight">Connect an agent<Info text="Each agent gets its own token and permissions. Hover a preset to see what it allows." /></h3>
         <button className="icon-btn" aria-label="Close" onClick={onClose}>✕</button>

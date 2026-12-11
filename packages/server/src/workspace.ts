@@ -108,7 +108,7 @@ export class Workspace {
     if (!clean) throw new HttpError(400, 'a board needs a name');
     const folder = join(dir, 'boards', slug(clean));
     if (existsSync(folder) && readdirSync(folder).length) throw new HttpError(409, `${rec.name} already has boards/${slug(clean)}`);
-    await initProject(folder, { name: clean.replace(/[^\w.-]+/g, '-'), w_mm: w_mm ?? 50, h_mm: h_mm ?? 40 });
+    await initProject(folder, { name: clean, w_mm: w_mm ?? 50, h_mm: h_mm ?? 40 });
     const ref = discoverBoards(dir).find((b) => b.path === `boards/${slug(clean)}`);
     if (!ref) throw new HttpError(500, `made boards/${slug(clean)} but cannot find its board`);
     return { rec, dir, ref, boardDir: join(dir, ref.path), key: boardKey(rec.id, ref.id) };

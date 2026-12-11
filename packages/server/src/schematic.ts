@@ -4,13 +4,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { CACHE_DIR, filesMatching, hashInputs, kicadCli } from '@copperline/checks';
+import { HttpError } from './handlers.js';
 
 const run = promisify(execFile);
 
 /** The schematic as SVG (first sheet), exported by kicad-cli and cached by the schematic's hash. */
 export async function schematicSvg(dir: string): Promise<string> {
   const sch = filesMatching(dir, (r) => !r.includes('/') && r.endsWith('.kicad_sch'));
-  if (sch.length !== 1) throw new Error(`expected one .kicad_sch, found ${sch.length}`);
+  if (sch.length === 0) throw new HttpError(404, 'This board has no schematic yet');
+  if (sch.length > 1) throw new Error(`This board folder has ${sch.length} schematics (${sch.join(', ')}); keep one top-level .kicad_sch`);
   const hash = await hashInputs(dir, [...sch, ...filesMatching(dir, (r) => r.endsWith('.kicad_sym') || r === 'sym-lib-table')]);
   const cached = join(dir, CACHE_DIR, 'schematic', `${hash}.svg`);
   if (existsSync(cached)) return readFileSync(cached, 'utf8');

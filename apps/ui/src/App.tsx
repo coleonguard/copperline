@@ -167,7 +167,7 @@ export function App() {
       <div className="body">
         <History history={s.history} outside={s.outside} board={s.board} now_ms={now} onUndo={studio.undo} onAccept={(id) => { setDiffId(null); studio.accept(id); }}
           onReject={(id) => { setDiffId(null); studio.reject(id); }} onDiff={(id) => setDiffId(id === diffId ? null : id)} onAdopt={studio.adopt}
-          threads={s.threads} listening={s.listening} agentName={agentName} tools={s.tools} agents={s.agents} layout={s.layout} onMessage={(t) => void studio.comment(null, t)} onAct={studio.act}
+          threads={s.threads} listening={s.listening} working={agentWorking} agentName={agentName} tools={s.tools} agents={s.agents} layout={s.layout} onMessage={(t) => void studio.comment(null, t)} onAct={studio.act}
           onOpenThread={(id) => {
             const t = s.threads.find((x) => x.id === id);
             const p = t ? threadPoint(t, s.board) : null;
