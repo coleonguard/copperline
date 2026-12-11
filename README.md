@@ -31,6 +31,20 @@ background. A result shows **pass** only once it has run on the board exactly as
 
 ![The board in 3D, built from KiCad's 3D library](docs/images/readme/09-3d.png)
 
+Run `serve` without a folder to get the dashboard. It lists every project and its boards, each with a drawn
+thumbnail, its size, the last commit and its ERC, DRC and stock verdicts. A board that hasn't been checked
+since its last change shows grey (unknown). **New project** and **New board** make empty boards that an
+agent can build into.
+
+![The projects dashboard: one project with two boards, and two new empty projects](docs/images/readme/12-dashboard.png)
+
+The board name in the header switches between a project's boards. A new board opens empty, with every
+check unknown, ready for you or an agent to add parts.
+
+| Board switcher | A new, empty board |
+|---|---|
+| ![Switching boards inside a project](docs/images/readme/14-board-switcher.png) | ![An empty board](docs/images/readme/15-new-empty-board.png) |
+
 ### 2. Read the results on the board
 
 Click any cell in the strip to open its drawer. The open check draws on the board itself.
@@ -212,6 +226,8 @@ that token and a default agent token to `~/.copperline/session.json` (mode 0600)
 MCP server finds the studio.
 
 ### Projects and boards
+
+![Projects dashboard](docs/images/readme/12-dashboard.png)
 
 A **project** is one git repository holding one or more **boards** (a board is a folder with one
 `.kicad_pcb`, at any depth: `boards/sensor/`, `hardware/hub/rev-a/`, or the repository's root). The
