@@ -58,15 +58,16 @@ export async function observe(page: Page, o: ObserveOptions) {
   await page.exposeBinding('__sweepSettled', (_src, sig: string) => {
     if (closed || seen.has(sig) || seen.size >= (o.maxStates ?? 60)) return;
     seen.add(sig);
-    chain = chain.then(() => capture(page, sig, o, add)).catch(() => { /* the page moved on mid-capture */ });
+    chain = chain.then(() => bounded(page, sig, o, add)).catch(() => { /* the page moved on mid-capture */ });
   });
   await page.addInitScript(installSweep);
 
   return {
-    /** Check the page as it is now, even if it never went quiet. */
-    async snap() {
-      const sig = await page.evaluate(() => (window as unknown as { __sweepSignature?: () => string }).__sweepSignature?.() ?? '').catch(() => '');
-      if (sig && !seen.has(sig) && seen.size < (o.maxStates ?? 60)) { seen.add(sig); chain = chain.then(() => capture(page, sig, o, add)).catch(() => {}); }
+    /** Check the page as it is now, even if it never went quiet. `again` checks it even if it looks unchanged. */
+    async snap(again = false) {
+      const raw = await within(page.evaluate(() => (window as unknown as { __sweepSignature?: () => string }).__sweepSignature?.() ?? ''), 10_000).catch(() => '');
+      const sig = raw && again ? `${raw}+${seen.size}` : raw;
+      if (sig && !seen.has(sig) && seen.size < (o.maxStates ?? 60)) { seen.add(sig); chain = chain.then(() => bounded(page, sig, o, add)).catch(() => {}); }
       await chain;
     },
     async done() { await this.snap(); closed = true; await chain; },
@@ -75,6 +76,22 @@ export async function observe(page: Page, o: ObserveOptions) {
 }
 
 const clean = (u: string) => u.replace(/token=[^&]+/, 'token=…').replace(/^https?:\/\/127\.0\.0\.1:\d+/, '');
+
+const CAPTURE_MS = 45_000;
+
+function within<T>(p: Promise<T>, ms: number): Promise<T> {
+  let t: NodeJS.Timeout | undefined;
+  return Promise.race([p, new Promise<T>((_, no) => { t = setTimeout(() => no(new Error(`no answer in ${ms} ms`)), ms); })]).finally(() => clearTimeout(t));
+}
+
+/** One capture may not hold up the rest: a page that stops answering is itself a finding. */
+async function bounded(page: Page, sig: string, o: ObserveOptions, add: (f: Omit<Finding, 'scenario' | 'test'>) => void) {
+  const url = page.url();
+  await within(capture(page, sig, o, add), CAPTURE_MS).catch((e: Error) => {
+    if (/no answer in/.test(e.message)) add({ source: 'invariants', kind: 'page-unresponsive', severity: 'high', url, state: sig, message: `Checking this screen took over ${CAPTURE_MS / 1000} s: the page stopped answering (${url.replace(/token=[^&]+/, 'token=…')})` });
+    else throw e;
+  });
+}
 
 async function capture(page: Page, sig: string, o: ObserveOptions, add: (f: Omit<Finding, 'scenario' | 'test'>) => void) {
   const truthBefore = o.truth ? await o.truth().catch(() => undefined) : undefined;
@@ -101,7 +118,10 @@ async function capture(page: Page, sig: string, o: ObserveOptions, add: (f: Omit
   if (o.noPass) for (const p of m.pass) add({ ...at, source: 'invariants', kind: 'pass-without-evidence', severity: 'high', selector: p.selector, box: p.box, message: `Pass colour on "${p.text}" in a scenario with no evidence` });
   else if (o.truth && m.pass.length) {
     // Read before and after: a check that finished in between is not a lie, so only flag what both readings contradict.
-    const [t1, t2] = [truthBefore ?? {}, await o.truth().catch(() => ({}) as Truth)];
+    const after = await o.truth().catch(() => undefined);
+    const [t1, t2] = [truthBefore ?? {}, after ?? {}];
+    // The studio cannot answer at all (it stopped): nothing backs any pass mark on screen.
+    if (!truthBefore && !after) for (const p of m.pass) add({ ...at, source: 'invariants', kind: 'pass-not-backed', severity: 'high', selector: p.selector, box: p.box, message: `Pass colour on "${p.text}" while the studio cannot be reached, so nothing backs it` });
     const here = /\/p\/([^/]+\/[^/?#]+)/.exec(new URL(page.url()).pathname)?.[1];
     for (const p of m.pass) {
       const board = p.board ?? (here ? decodeURIComponent(here) : undefined);

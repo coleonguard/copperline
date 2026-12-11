@@ -132,7 +132,9 @@ export function installSweep() {
         for (; p; p = p.parentElement) { const s = getComputedStyle(p); if (/auto|scroll/.test(s.overflowX)) { scrolls = true; break; } }
         if (!scrolls) out.offscreen.push({ selector: selectorOf(el), box: box(r) });
       }
-      if ((st.color && text && isPass(st.color)) || isPass(st.backgroundColor) || (parseFloat(st.borderLeftWidth) >= 2 && isPass(st.borderLeftColor))) {
+      // A mark drawn grey (grayscale filter) or faded far down does not read as pass on screen.
+      const greyed = () => { for (let p: Element | null = el; p; p = p.parentElement) if (/grayscale\((1|100%)\)/.test(getComputedStyle(p).filter)) return true; return opacity(el) < 0.4; };
+      if (((st.color && text && isPass(st.color)) || isPass(st.backgroundColor) || (parseFloat(st.borderLeftWidth) >= 2 && isPass(st.borderLeftColor))) && !greyed()) {
         // What the mark is about: the nearest tip or control around it, and the board card it sits in.
         const around = el.closest('[data-tip]')?.getAttribute('data-tip') ?? el.closest('button, a, li, [role=row], [role=img]')?.textContent ?? el.parentElement?.textContent ?? '';
         out.pass.push({ selector: selectorOf(el), text: (text || (el.textContent ?? '')).trim().slice(0, 60), box: box(r), board: el.closest('[data-board]')?.getAttribute('data-board') ?? undefined, context: around.replace(/\s+/g, ' ').trim().slice(0, 120) });

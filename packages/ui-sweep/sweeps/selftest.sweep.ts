@@ -78,6 +78,24 @@ test('a pass mark the API does not back is flagged; one it backs is not', async 
   expect(got.map((f) => f.message)).toEqual([expect.stringContaining('on p/b1, but the studio says fail')]);
 });
 
+test('when the studio cannot be reached, every pass mark is flagged, even on a screen that did not change', async ({ page }) => {
+  const body = `<!doctype html><html lang="en"><title>t</title><body style="background:#08090A;color:#ECECEC">
+    <a href="#" data-board="p/b2"><span data-tip="DRC: pass" style="color:#7ACB98">DRC</span></a>
+    <span style="opacity:.25;filter:grayscale(1)"><span data-tip="ERC" style="display:inline-block;width:8px;height:8px;background:#7ACB98"></span></span></body></html>`;
+  await page.route('**/gone', (r) => r.fulfill({ contentType: 'text/html', body }));
+  let up = true;
+  const truth = async () => { if (!up) throw new Error('connection refused'); return { 'p/b2': { drc: { verdict: 'pass', stale: false, title: 'DRC' } } }; };
+  const obs = await observe(page, { scenario: 'selftest', test: 'gone', truth });
+  await page.goto('http://127.0.0.1:9/gone');
+  await page.waitForTimeout(600);
+  await obs.snap();
+  up = false;
+  await obs.snap(true);
+  await obs.done();
+  const got = readJsonl<Finding>(join(RUN, 'findings.jsonl')).filter((f) => f.scenario === 'selftest' && f.test === 'gone' && f.kind === 'pass-not-backed');
+  expect(got.map((f) => f.message)).toEqual([expect.stringContaining('cannot be reached')]);
+});
+
 test('text scrolled out of a panel or hidden by a line clamp is not "overlapping"', async ({ page }) => {
   const body = `<!doctype html><html lang="en"><title>t</title><body style="margin:0;background:#08090A;color:#ECECEC;font:14px sans-serif">
     <header style="position:fixed;top:0;left:0;right:0;height:40px;background:#08090A;z-index:1">Header words here</header>

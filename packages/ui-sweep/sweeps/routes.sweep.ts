@@ -27,7 +27,7 @@ for (const [i, sc] of SCENARIOS.entries()) {
           await keyboardWalk(page, { scenario: sc.name, test: name });
           await obs.snap();
         }
-        if (sc.after && vp === VIEWPORTS[VIEWPORTS.length - 1]) { await sc.after(studio); await page.waitForTimeout(4000); await obs.snap(); }
+        if (sc.after && vp === VIEWPORTS[VIEWPORTS.length - 1]) { await sc.after(studio); await page.waitForTimeout(4000); await obs.snap(true); }
         await obs.done();
         await ctx.close();
       }

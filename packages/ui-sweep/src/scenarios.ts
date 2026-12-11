@@ -55,7 +55,7 @@ export const SCENARIOS: Scenario[] = [
     },
   },
   {
-    name: 'stale', about: 'Checks ran, then a part moved: every result is out of date', fixture: 'TL-SN-002', noPass: false,
+    name: 'stale', about: 'Checks ran, then a part moved: results go stale and re-run on their own, fast ones first', fixture: 'TL-SN-002', noPass: false,
     setup: async (s) => {
       const key = await useFixture(s);
       await s.act('run_checks', { wait: true }, AGENT);

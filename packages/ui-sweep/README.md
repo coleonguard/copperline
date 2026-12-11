@@ -11,7 +11,7 @@ npx playwright test -c playwright.config.ts  # everything
 npx playwright test -c playwright.config.ts --project routes --project selftest   # quick: pages + self test
 ```
 
-Output goes to `.ui-sweep/` (git-ignored):
+Output goes to `.ui-sweep/` (git-ignored). Each run replaces the last one, so hand the sheets to the reviewer before running again:
 
 - `run/report.md`: every problem, worst first;
 - `run/findings.json`: the same as data;
