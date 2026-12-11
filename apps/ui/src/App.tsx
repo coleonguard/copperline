@@ -62,6 +62,16 @@ export function App() {
     ? (lastCall.state === 'running' ? lastCall.name.replace(/_/g, ' ') : 'working') : null;
   const openThread = s.openThread ? s.threads.find((t) => t.id === s.openThread) : undefined;
 
+  // The drawer and the results strip take each other's place. When the drawer closes, the strip comes back with
+  // focus on the result that was open, so a keyboard user carries on from it (not from the top of the page).
+  const [returnTo, setReturnTo] = useState<string | null>(null);
+  const openCheck = useRef<string | null>(null);
+  useEffect(() => {
+    const now = s.drawer?.check ?? null;
+    if (!now && openCheck.current) setReturnTo(openCheck.current);
+    openCheck.current = now;
+  }, [s.drawer?.check]);
+
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement).closest('input, textarea') || !s.board) return;
@@ -198,7 +208,8 @@ export function App() {
               <Drawer key="drawer" evidence={s.evidence.map((e) => (s.connected ? e : { ...e, stale: true }))} drawer={s.drawer} onDrawer={studio.setDrawer}
                 onGo={goToItem} onAsk={ask} onExport={(f) => void doExport(f)} onRefreshStock={() => void doRefresh()} exported={exported} busy={busy} downloadUrl={api.download} />
             ) : (
-              <ResultsStrip key="strip" evidence={s.evidence} connected={s.connected} onSelect={(check) => studio.setDrawer({ check })} />
+              <ResultsStrip key="strip" evidence={s.evidence} connected={s.connected} onSelect={(check) => studio.setDrawer({ check })}
+                focusCheck={returnTo} onFocused={() => setReturnTo(null)} />
             )}
           </AnimatePresence>
         </main>

@@ -14,6 +14,6 @@
   },
   "devDependencies": {
     "@playwright/test": "1.65.1",
-    "watchingeye": "github:coleonguard/watchingeye#2cf7b255cd9a751451a356076581c768948abeb0"
+    "watchingeye": "github:coleonguard/watchingeye#d06f03bec8c54ebda7379bd6f32349b9a38560dd"
   }
 }

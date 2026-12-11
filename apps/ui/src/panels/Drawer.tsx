@@ -1,5 +1,6 @@
 import { motion } from 'motion/react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { focusDropped } from './ResultsStrip';
 import { headline, shownVerdict } from '../describe';
 import type { Drawer as DrawerState } from '../store';
 import type { Chart, EvidenceItem, EvidenceView, FabExport } from '../types';
@@ -26,11 +27,14 @@ interface Props {
 
 /** The results strip, opened: one check in detail, the others as small tabs. */
 export function Drawer({ evidence, drawer, onDrawer, onGo, onAsk, onExport, onRefreshStock, exported, busy, downloadUrl }: Props) {
+  // It replaces the strip, so the result that opened it is gone: focus goes to its tab here, not to the page.
+  const root = useRef<HTMLElement>(null);
+  useEffect(() => { if (focusDropped()) root.current?.querySelector<HTMLElement>('[role=tab][aria-selected=true]')?.focus({ preventScroll: true }); }, []);
   const v = evidence.find((e) => e.check === drawer.check) ?? evidence[0];
   if (!v) return null;
   const failing = evidence.filter((e) => { const w = shownVerdict(e).word; return w !== 'pass' && w !== 'needs bench'; }).length;
   return (
-    <motion.section className="drawer" aria-label={`${v.title} details`} initial={{ height: 88 }} animate={{ height: '46%' }} exit={{ height: 88, opacity: 0 }}
+    <motion.section ref={root} className="drawer" aria-label={`${v.title} details`} initial={{ height: 88 }} animate={{ height: '46%' }} exit={{ height: 88, opacity: 0 }}
       transition={{ duration: 0.45, ease }}>
       <div className="drawer-head">
       <div className="drawer-tabs" role="tablist">
