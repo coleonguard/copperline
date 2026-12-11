@@ -1,0 +1,35 @@
+# Copperline's UI style: the one place it is written down. The UI sweep (watchingeye) checks every screen
+# against it: colours (theme), type, spacing and corner radii. Agents building UI read it before writing CSS.
+# Drafted by `watchingeye style --infer` from 24 screens, then edited. To change the style, change this file
+# first, then the CSS (apps/ui/src/theme.css).
+name: Copperline
+colors:
+  ground: "#08090A"
+  # Raised panels, hairlines and edges, the solid (white) button, the faint mark colour.
+  surfaces: ["#0B0C0D", "#0E0F11", "#16181B", "#1B1D20", "#26292D", "#4A4E54", "#5A5F66", "#ECECEC"]
+  # Text, secondary, labels, faint.
+  text: ["#ECECEC", "#9A9EA5", "#7D828A", "#5A5F66"]
+  # White is the only accent for interaction. Colour means a verdict, or copper in the board drawing.
+  accents:
+    pass: "#7ACB98"
+    fail: "#E5675F"
+    warn: "#D9B76E"
+    "top copper": "#C8B49C"
+    "bottom copper": "#56606C"
+  # Pink reads as purple.
+  forbidden: [purple, orange, pink]
+type:
+  families: [Inter, JetBrains Mono]
+  sizes: [10, 10.5, 11, 11.5, 12, 13, 15, 21]
+  weights: [400, 500, 600]
+# Padding, margin and gap in px (0 is always allowed). Left off on purpose, to fix: 17.25px under board cards
+# on the home page, 48px around the empty home page, 26px on comment pins, and odd ones the sweep lists.
+space: [1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 14, 16, 18, 20, 22, 24, 28, 32, 36, 60, 64]
+# 999 is a pill (any radius from 100px).
+radii: [1, 2, 3, 4, 5, 6, 8, 10, 999]
+tips:
+  attr: data-tip
+principles:
+  - Minimal. White is the only accent; no purple, clay or orange.
+  - Only a verified pass shows as pass. Missing or stale data shows as unknown, never as clear.
+  - Explanations live in tips (data-tip), not on the page.

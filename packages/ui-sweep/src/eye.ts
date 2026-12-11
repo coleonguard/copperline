@@ -10,13 +10,8 @@ export const eye = defineEye({
   name: 'Copperline',
   start: (port, sc) => startStudio(port, { fixture: sc.fixture }),
   scenarios: SCENARIOS,
-  theme: {
-    ground: '#08090A',
-    // Copper colours belong to the board drawing; bottom copper is close enough to grey to count as one.
-    accents: { pass: '#7ACB98', fail: '#E5675F', 'top copper': '#C8B49C', 'bottom copper': '#56606C' },
-    // Never purple or clay/orange (pink reads as purple).
-    forbidden: ['purple', 'orange', 'pink'],
-  },
+  // Colours, type, spacing and radii: apps/ui/style.yaml, the one place Copperline's style is written down.
+  style: '../../../apps/ui/style.yaml',
   evidence: {
     pass: '#7ACB98',
     truth: truthOf,
@@ -30,6 +25,9 @@ export const eye = defineEye({
   ready: async (page, url) => {
     if (/\/p\//.test(new URL(url).pathname)) await page.locator('.board-canvas[data-ready="true"]').waitFor({ state: 'attached', timeout: 30_000 });
   },
+  // Telling agents what the person is looking at (report_view) is not a save: a reload after selecting a net
+  // rightly forgets the selection.
+  probes: { notSaves: /report_view/ },
   monkey: {
     // Never reach outside the machine (stock refresh calls JLCPCB) or write fab packages.
     avoid: /stock|export|order|upload|fab/i,

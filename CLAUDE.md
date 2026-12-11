@@ -21,9 +21,10 @@ A local studio where a person and an AI agent design circuit boards together. Re
 - Refuse to apply while the project's design files have edits the engine did not make.
 - KiCad and Freerouting are GPL: run them as separate programs, never link them.
 - Units in names (`_mm`, `_deg`, `_ms`). KiCad coordinates are mm.
-- UI theme: ground #08090A, hairlines #16181B/#1B1D20, text #ECECEC, secondary #9A9EA5, labels #7D828A,
-  pass #7ACB98, fail #E5675F, top copper #C8B49C, bottom copper #56606C. Inter + JetBrains Mono.
-  No purple or orange. See `docs/design/reference/`.
+- UI style: `apps/ui/style.yaml` is the one place it is written down (colours, type, spacing, radii,
+  principles); the UI sweep checks every screen against it. Read it before writing CSS; to change the style,
+  change it first. In short: ground #08090A, text #ECECEC, pass #7ACB98, fail #E5675F, Inter + JetBrains
+  Mono, white the only accent, no purple or orange. See `docs/design/reference/`.
 - Python workers stay 3.9-compatible and print one JSON object on stdout.
 - `KICAD_CLI` overrides the default `~/Applications/KiCad/KiCad.app/Contents/MacOS/kicad-cli`.
 - Never commit secrets. Placement/routing search never runs in CI.
