@@ -13,10 +13,7 @@
     "sweep": "playwright test -c playwright.config.ts"
   },
   "devDependencies": {
-    "@axe-core/playwright": "^4.14.1",
     "@playwright/test": "1.65.1",
-    "@types/pngjs": "^6.0.5",
-    "pixelmatch": "^8.0.0",
-    "pngjs": "^7.0.0"
+    "watchingeye": "github:coleonguard/watchingeye#2cf7b255cd9a751451a356076581c768948abeb0"
   }
 }

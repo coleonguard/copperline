@@ -1,24 +1,11 @@
+import type { Scenario as EyeScenario } from 'watchingeye';
 import type { Studio } from './studio';
 
 /**
  * The states the sweep puts the studio in before it looks. Each is set up through the same API an agent or
- * the person uses, so a scenario is a real state, not a mock.
+ * the person uses, so a scenario is a real state, not a mock. `fixture` names a board in fixtures/ to serve.
  */
-export type Scenario = {
-  name: string;
-  about: string;
-  fixture?: string;
-  /** No boards at all: any pass colour on screen would be a lie. Elsewhere pass marks are checked against the API. */
-  noPass: boolean;
-  /** Set the state up; returns the pages worth visiting (paths). */
-  setup: (s: Studio) => Promise<string[]>;
-  /** After the pages are open: kill the server, and so on. */
-  after?: (s: Studio) => Promise<void>;
-  /** Worth driving at random (monkey). */
-  monkey?: boolean;
-  /** Console and request errors this scenario causes on purpose (the server is gone). */
-  expected?: RegExp[];
-};
+export type Scenario = EyeScenario<Studio> & { fixture?: string; noPass: boolean };
 
 const AGENT = 'sweep-agent';
 const boardPath = (key: string) => `/p/${key}`;
@@ -43,7 +30,7 @@ export const SCENARIOS: Scenario[] = [
     setup: async () => ['/'],
   },
   {
-    name: 'board', about: 'The TL-SN-002 board, never checked', fixture: 'TL-SN-002', noPass: false, monkey: true,
+    name: 'board', about: 'The TL-SN-002 board, never checked', fixture: 'TL-SN-002', noPass: false, monkey: true, crawl: true,
     setup: async (s) => ['/', boardPath(await fixtureKey(s))],
   },
   {
@@ -67,7 +54,7 @@ export const SCENARIOS: Scenario[] = [
     },
   },
   {
-    name: 'crowded', about: 'Many projects: long and accented names, several boards, pins', noPass: false, monkey: true,
+    name: 'crowded', about: 'Many projects: long and accented names, several boards, pins', noPass: false, monkey: true, crawl: true,
     setup: async (s) => {
       const names = [LONG, 'Zürich Café Thermostat', 'a', 'USB-C PD Sink 20V/5A (rev B)', ...Array.from({ length: 14 }, (_, i) => `Project ${i + 1}`)];
       for (const [i, name] of names.entries()) {
@@ -81,7 +68,7 @@ export const SCENARIOS: Scenario[] = [
     },
   },
   {
-    name: 'busy', about: 'An agent at work: proposals waiting, threads, a question, focus', fixture: 'TL-SN-002', noPass: false, monkey: true,
+    name: 'busy', about: 'An agent at work: proposals waiting, threads, a question, focus', fixture: 'TL-SN-002', noPass: false, monkey: true, crawl: true,
     setup: async (s) => {
       const key = await useFixture(s);
       const sum = (await s.read('board_summary', {}, AGENT)) as { parts: { ref: string; x_mm: number; y_mm: number; rot_deg: number }[] };

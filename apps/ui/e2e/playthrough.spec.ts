@@ -7,7 +7,7 @@ import { ROOT, serveFixture } from './serve';
 // Walks through milestone 1.5 as a person would, with an agent answering over the studio API
 // (what the MCP tools call). Saves numbered screenshots to docs/design/milestone-1.5/.
 // Under the UI sweep, screenshots go to its run folder, not the committed docs.
-const SHOTS = process.env.UI_SWEEP ? join(ROOT, '.ui-sweep/run/e2e/milestone-1.5') : join(ROOT, 'docs/design/milestone-1.5');
+const SHOTS = process.env.WATCHINGEYE ? join(ROOT, '.ui-sweep/run/e2e/milestone-1.5') : join(ROOT, 'docs/design/milestone-1.5');
 mkdirSync(SHOTS, { recursive: true });
 let studio: Awaited<ReturnType<typeof serveFixture>>;
 test.beforeAll(async () => { studio = await serveFixture(4399); });

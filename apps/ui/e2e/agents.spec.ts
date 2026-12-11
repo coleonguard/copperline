@@ -6,7 +6,7 @@ import { ROOT, serveFixture } from './serve';
 // The agent interface seen from the person's side: who is connected, links and buttons an agent sends,
 // view actions, the Connect panel, and the pictures an agent asks for.
 // Under the UI sweep, screenshots go to its run folder, not the committed docs.
-const SHOTS = process.env.UI_SWEEP ? join(ROOT, '.ui-sweep/run/e2e/agent-interface') : join(ROOT, 'docs/design/agent-interface');
+const SHOTS = process.env.WATCHINGEYE ? join(ROOT, '.ui-sweep/run/e2e/agent-interface') : join(ROOT, 'docs/design/agent-interface');
 mkdirSync(SHOTS, { recursive: true });
 let studio: Awaited<ReturnType<typeof serveFixture>>;
 test.beforeAll(async () => { studio = await serveFixture(4397); });

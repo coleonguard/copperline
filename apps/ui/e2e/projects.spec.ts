@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { ROOT, serveFixture } from './serve';
 
 // Under the UI sweep, screenshots go to its run folder, not the committed docs.
-const SHOTS = process.env.UI_SWEEP ? join(ROOT, '.ui-sweep/run/e2e/projects') : join(ROOT, 'docs/design/projects');
+const SHOTS = process.env.WATCHINGEYE ? join(ROOT, '.ui-sweep/run/e2e/projects') : join(ROOT, 'docs/design/projects');
 let studio: Awaited<ReturnType<typeof serveFixture>>;
 test.beforeAll(async () => { studio = await serveFixture(4395); mkdirSync(SHOTS, { recursive: true }); });
 test.afterAll(() => studio?.close());

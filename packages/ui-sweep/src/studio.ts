@@ -1,16 +1,27 @@
 import { type ChildProcess, execFileSync, spawn } from 'node:child_process';
-import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { ROOT, RUN } from './findings';
+import { join, resolve } from 'node:path';
+import type { App, Truth } from 'watchingeye';
 
-export type Studio = Awaited<ReturnType<typeof startStudio>>;
+/** The repository root. */
+export const ROOT = resolve(import.meta.dirname, '../../..');
+
+type StudioExtra = {
+  token: string; dir?: string; home: string; projects: string; server: ChildProcess; firstPage: string;
+  open(path?: string): string;
+  call(path: string, body?: unknown, as?: string): Promise<Record<string, unknown>>;
+  read(name: string, args?: unknown, as?: string): Promise<Record<string, unknown>>;
+  act(name: string, args?: unknown, as?: string): Promise<Record<string, unknown>>;
+  kill(): Promise<void>;
+};
+export type Studio = App & StudioExtra;
 
 /**
  * A real studio on a throwaway home. With `fixture`, a git copy of fixtures/<fixture> is served as the open
  * board; without, the studio starts on the dashboard with no projects.
  */
-export async function startStudio(port: number, opts: { fixture?: string } = {}) {
+export async function startStudio(port: number, opts: { fixture?: string } = {}): Promise<App & StudioExtra> {
   const home = mkdtempSync(join(tmpdir(), 'ui-sweep-home-'));
   const projects = mkdtempSync(join(tmpdir(), 'ui-sweep-projects-'));
   let dir: string | undefined;
@@ -26,8 +37,6 @@ export async function startStudio(port: number, opts: { fixture?: string } = {})
   }
   const args = [join(ROOT, 'packages/cli/dist/cli.js'), 'serve', ...(dir ? [dir] : []), '--port', String(port)];
   const server: ChildProcess = spawn('node', args, { env: { ...process.env, COPPERLINE_HOME: home, COPPERLINE_PROJECTS: projects } });
-  // A test that times out can lose its worker before \`close\` runs: remember the pid so teardown can stop it.
-  if (server.pid) { mkdirSync(RUN, { recursive: true }); appendFileSync(join(RUN, 'studios.pids'), `${server.pid}\n`); }
   process.once('exit', () => { if (server.exitCode === null) server.kill(); });
   const link = await new Promise<string>((ok, fail) => {
     let out = '';
@@ -50,7 +59,7 @@ export async function startStudio(port: number, opts: { fixture?: string } = {})
     return j;
   };
   return {
-    url, token, dir, home, projects, server,
+    url, token, dir, home, projects, server, pid: server.pid,
     /** The page the studio opened on (a board, or / for the dashboard). */
     firstPage: u.pathname,
     /** A link that logs the browser in: the token is kept for the tab and removed from the address. */
@@ -75,9 +84,9 @@ export async function startStudio(port: number, opts: { fixture?: string } = {})
  * What the studio says about every check on every board, as the person reads it (no agent session, so
  * nothing shows up as an agent in the UI). Board pages give fresh/stale; the dashboard gives verdicts.
  */
-export async function truthOf(s: Studio): Promise<import('./observe').Truth> {
+export async function truthOf(s: Studio): Promise<Truth> {
   const list = (await s.read('list_projects')) as { projects: { boards: { key: string; open?: boolean; checks?: Record<string, string> }[] }[] };
-  const out: import('./observe').Truth = {};
+  const out: Truth = {};
   for (const b of list.projects.flatMap((p) => p.boards)) {
     out[b.key] = Object.fromEntries(Object.entries(b.checks ?? {}).map(([id, verdict]) => [id, { verdict, stale: false, title: id }]));
     if (!b.open) continue;
