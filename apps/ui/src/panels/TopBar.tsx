@@ -37,7 +37,7 @@ export function TopBar({ project, place = null, mode, focus, history, connected,
       <span className="grow" />
       <span className="mut status" aria-live="polite">
         <span className={`dot${(active || listening || !!working) && connected ? ' breath' : ''}${connected ? '' : ' off'}`} />
-        <span className="status-text">{status}</span>
+        <span className="status-text" data-tip={status}>{status}</span>
       </span>
       {agents.length ? (
         <span className="agents" aria-label="Agents connected">
@@ -70,12 +70,12 @@ export function Crumbs({ place }: { place: BoardPlace }) {
     <nav className="crumbs" aria-label="Where this board is">
       <a className="brand" href="/" data-tip="All projects">Copperline</a>
       <span className="sep">/</span>
-      <a href="/" data-tip="All projects">{place.project.name}</a>
+      <a className="crumb" href="/" data-tip={`All projects · ${place.project.name}`}>{place.project.name}</a>
       <span className="sep">/</span>
       <span className="switcher" ref={ref}>
         <button aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}
-          {...(open ? {} : { 'data-tip': place.boards.length > 1 ? 'Other boards of this project' : place.board.path || 'Project folder' })}>
-          {place.board.name}<span className="chev" aria-hidden>▾</span>
+          {...(open ? {} : { 'data-tip': `${place.board.name} · ${place.boards.length > 1 ? 'other boards of this project' : place.board.path || 'project folder'}` })}>
+          <span className="crumb">{place.board.name}</span><span className="chev" aria-hidden>▾</span>
         </button>
         {open ? (
           <span className="menu" role="menu">

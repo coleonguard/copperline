@@ -130,7 +130,10 @@ export class BoardScene {
 
   destroy(): void {
     this.destroyed = true;
-    if (this.ready) this.app.destroy(true, { children: true });
+    // Late calls (a resize, an agent's focus) must find the scene not running, not a destroyed renderer.
+    const was = this.ready;
+    this.ready = false;
+    if (was) this.app.destroy(true, { children: true });
   }
 
   get scale(): number { return this.world.scale.x; }
@@ -241,6 +244,8 @@ export class BoardScene {
 
   setFocus(focus: FocusMark | null): void {
     this.focus = focus;
+    // Not running yet (drawn by build once it starts) or already closed: nothing to draw on.
+    if (!this.ready) return;
     if (!focus || !this.board) { this.focusAt = null; this.placeFocus(); return; }
     const f = focus.ref ? this.board.footprints.find((x) => x.ref === focus.ref) : undefined;
     const target: Pt | null = typeof focus.x_mm === 'number' && typeof focus.y_mm === 'number' ? [focus.x_mm, focus.y_mm] : f ? [f.x_mm, f.y_mm] : null;
@@ -627,7 +632,7 @@ export class BoardScene {
 
   private placeFocus(): void {
     this.focusMark.visible = !!this.focusAt;
-    if (!this.focusAt) return;
+    if (!this.focusAt || !this.ready) return;
     const [sx, sy] = this.toScreen(this.focusAt);
     this.focusMark.position.set(sx, sy);
     // Keep the label on screen: put it on the left of the ring near the right edge.

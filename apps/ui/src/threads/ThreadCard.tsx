@@ -21,7 +21,7 @@ interface Props {
 export function Composer({ placeholder, onSend, autoFocus }: { placeholder: string; onSend: (text: string) => void; autoFocus?: boolean }) {
   const [text, setText] = useState('');
   return (
-    <textarea className="composer" rows={1} placeholder={placeholder} value={text} autoFocus={autoFocus}
+    <textarea className="composer" rows={1} aria-label={placeholder} placeholder={placeholder} value={text} autoFocus={autoFocus}
       onChange={(e) => setText(e.target.value)}
       onKeyDown={(e) => {
         if (e.key === 'Escape') (e.target as HTMLTextAreaElement).blur();

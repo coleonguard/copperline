@@ -12,21 +12,23 @@ export function ResultsStrip({ evidence: shown, onSelect, connected = true }: { 
       {evidence.map((v) => {
         const h = headline(v);
         const shown = shownVerdict(v);
+        // No aria-label: the cell is named by what it shows (WCAG 2.5.3). The {' '} between parts keep the words
+        // apart in that name; flex layout does not draw them.
         return (
-          <button key={v.check} className="cell" onClick={() => onSelect?.(v.check)} aria-label={`${v.title}: ${shown.word}`}
+          <button key={v.check} className="cell" onClick={() => onSelect?.(v.check)}
             data-tip={v.stale || v.verdict === 'unknown' ? `${v.title}: not known yet` : `${h.value} ${h.unit}`}>
-            <span className="cap">{v.title}</span>
+            <span className="cap">{v.title}</span>{' '}
             <span className="big">
               <AnimatePresence mode="popLayout" initial={false}>
                 <motion.span key={h.value + shown.word} className={`num ${shown.tone === 'bad' ? 'bad' : shown.tone === 'dim' ? 'dim' : ''}`}
                   initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.35, ease: [0.2, 0.8, 0.2, 1] }}>
                   {v.stale || v.verdict === 'unknown' ? '—' : h.value}
                 </motion.span>
-              </AnimatePresence>
+              </AnimatePresence>{' '}
               <span className="unit">{v.stale || v.verdict === 'unknown' ? '' : shortUnit(h.unit)}</span>
-            </span>
+            </span>{' '}
             <span className="verdict">
-              <span className={shown.tone}>{shown.word}</span>
+              <span className={shown.tone}>{shown.word}</span>{' '}
               {v.regressions.length > 0 && !v.stale ? <span className="worse" data-tip={`Worse than the last pass: ${v.regressions.join(', ')}`}>worse</span> : null}
             </span>
             <Mini v={v} />

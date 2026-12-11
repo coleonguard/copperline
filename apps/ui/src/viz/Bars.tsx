@@ -36,7 +36,7 @@ export function PowerBars({ v, selected, onSelect }: { v: EvidenceView; selected
         {rows.map((r) => (
           <li key={r.i}>
             <button className={`bar-row${selected === r.i ? ' on' : ''}${r.ua === 0 ? ' zero' : ''}`} onClick={() => onSelect(r.i)} data-tip={r.src} aria-pressed={selected === r.i}>
-              <span className="bar-name">{r.name}</span>
+              <span className="bar-name" data-tip={r.name}>{r.name}</span>
               <span className="bar-track"><span className={`bar-fill ${r.rail === 'bat' ? 'bat' : ''}`} style={{ width: `${(r.ua / max) * 100}%` }} /></span>
               <span className="mono bar-val">{fmtSi(r.ua * 1e-6, 'A')}</span>
               <span className="dim mono bar-rail">{r.rail}</span>

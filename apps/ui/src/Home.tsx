@@ -38,7 +38,7 @@ function BoardCard({ b, now_ms }: { b: WorkspaceBoard; now_ms: number }) {
           );
         })}
       </span>
-      <span className="dim small last">{s.last_change ? `${s.last_change.summary} · ${s.last_change.author} · ${ago(s.last_change.at_ms, now_ms)}` : 'Not committed yet'}</span>
+      <span className="dim small last" data-tip={s.last_change ? `${s.last_change.summary} · ${s.last_change.author}` : undefined}>{s.last_change ? `${s.last_change.summary} · ${s.last_change.author} · ${ago(s.last_change.at_ms, now_ms)}` : 'Not committed yet'}</span>
     </a>
   );
 }
@@ -211,6 +211,7 @@ export function Home({ now = wallClock }: { now?: () => number }) {
         <button className="tb solid" onClick={() => setDialog('project')}>New project</button>
       </header>
       <main className="home-main">
+        <h1 className="sr-only">Projects</h1>
         {error ? <div className="bad">Cannot reach the studio: {error}. Open the link printed by copperline serve.</div> : null}
         {dialog === 'project' ? <NewProjectForm onCancel={() => setDialog(null)} /> : null}
         {dialog === 'folder' ? <AddFolderForm onCancel={() => setDialog(null)} onAdded={() => { setDialog(null); load(); }} /> : null}

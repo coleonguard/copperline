@@ -132,10 +132,13 @@ export function BoardView({ board, layer, selection, proposals, focus, onSelect,
         ))}
 
       </nav>
-      {tools ? <div className="board-tools">{tools}</div> : null}
-      <button className={`tb comment-btn${commentMode ? ' solid' : ''}`} aria-pressed={commentMode} data-tip="Comment on a spot or part · C"
-        onClick={() => onCommentMode?.(!commentMode)}>{commentMode ? 'Click to place · Esc' : 'Comment'}</button>
-      <button className="tb fit" data-tip="Fit the board · 0   Layers · [ ]" onClick={() => scene.current?.fit()}>Fit</button>
+      {/* One row, so a wider button (comment mode, a running job) pushes the others along instead of covering them. */}
+      <div className="board-actions">
+        {tools ? <div className="board-tools">{tools}</div> : null}
+        <button className={`tb comment-btn${commentMode ? ' solid' : ''}`} aria-pressed={commentMode} data-tip="Comment on a spot or part · C"
+          onClick={() => onCommentMode?.(!commentMode)}>{commentMode ? 'Click to place · Esc' : 'Comment'}</button>
+        <button className="tb fit" data-tip="Fit the board · 0   Layers · [ ]" onClick={() => scene.current?.fit()}>Fit</button>
+      </div>
     </div>
   );
 }

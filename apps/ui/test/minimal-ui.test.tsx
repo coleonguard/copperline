@@ -78,6 +78,15 @@ describe('no long helper text on screen', () => {
     expect(cell.getAttribute('data-tip')).toMatch(/asleep/);
   });
 
+  // Found by the UI sweep (axe, WCAG 2.5.3): the name a voice-control user speaks is what the cell shows, so the
+  // name comes from the visible words (spaced), not from a separate label that drifts from them.
+  it('a result cell is named by its visible words', () => {
+    const v = ev({ check: 'erc', title: 'ERC', headline: { value: '0', unit: 'issues' } });
+    render(<ResultsStrip evidence={[v]} />);
+    const cell = screen.getByRole('button', { name: /^ERC 0 issues pass/ });
+    expect(cell.hasAttribute('aria-label')).toBe(false);
+  });
+
   it('the drawer keeps assumptions and the export caveat behind info buttons, and its close button is always there', () => {
     const stock = ev({ check: 'stock', title: 'Stock', assumptions: ['Prices from JLCPCB'], table: { columns: ['LCSC', 'Status'], rows: [['C1', 'ok']] } });
     render(<Drawer evidence={[stock]} drawer={{ check: 'stock' }} onDrawer={noop} onGo={noop} onAsk={noop} onExport={noop} onRefreshStock={noop} />);

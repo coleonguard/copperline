@@ -47,7 +47,7 @@ export function Drawer({ evidence, drawer, onDrawer, onGo, onAsk, onExport, onRe
         {v.assumptions.length ? <Info text={v.assumptions.join(' · ')} /> : null}
         <button className="icon-btn" onClick={() => onDrawer(null)} aria-label="Close details" data-tip="Close · Esc">✕</button>
       </div>
-      <motion.div key={v.check} className="drawer-body" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, ease }}>
+      <motion.div key={v.check} className="drawer-body" tabIndex={0} role="region" aria-label={`${v.title} details`} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, ease }}>
         {v.check === 'stock' ? (
           <div className="row bar">
             <span className="mut">{v.table ? `${v.table.rows.length} lines` : ''}{v.as_of ? ` · stock as of ${v.as_of}` : ''}</span>
