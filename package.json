@@ -9,7 +9,8 @@
   "scripts": {
     "test": "pnpm -r --workspace-concurrency=1 test",
     "typecheck": "pnpm -r typecheck",
-    "build": "pnpm -r build"
+    "build": "pnpm -r build",
+    "ui:sweep": "pnpm build && pnpm -F @copperline/ui-sweep sweep"
   },
   "devDependencies": {
     "@types/node": "^20.19.43",

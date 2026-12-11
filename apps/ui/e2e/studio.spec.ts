@@ -1,8 +1,9 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from '@copperline/ui-sweep/fixture';
 import { join } from 'node:path';
 import { ROOT, serveFixture } from './serve';
 
-const SHOTS = join(ROOT, 'docs/design/milestone-1');
+// Under the UI sweep, screenshots go to its run folder, not the committed docs.
+const SHOTS = process.env.UI_SWEEP ? join(ROOT, '.ui-sweep/run/e2e/milestone-1') : join(ROOT, 'docs/design/milestone-1');
 let studio: Awaited<ReturnType<typeof serveFixture>>;
 test.beforeAll(async () => { studio = await serveFixture(4398); });
 test.afterAll(() => studio?.close());

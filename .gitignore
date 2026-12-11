@@ -7,3 +7,6 @@ coverage/
 .superpowers/
 apps/ui/test-results/
 apps/ui/playwright-report/
+.ui-sweep/
+test-results/
+.playwright-mcp/

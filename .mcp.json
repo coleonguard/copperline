@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "playwright-test": {
+      "command": "packages/ui-sweep/node_modules/.bin/playwright",
+      "args": [
+        "run-test-mcp-server",
+        "--headless",
+        "-c",
+        "packages/ui-sweep/playwright.config.ts"
+      ]
+    }
+  }
+}

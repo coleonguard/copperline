@@ -8,6 +8,7 @@ A local studio where a person and an AI agent design circuit boards together. Re
 - `pnpm install`, `pnpm test`, `pnpm typecheck`, `pnpm build`
 - `python3 -m unittest discover workers/tests`
 - `pnpm -F ui e2e` (Playwright; needs `pnpm build` first)
+- `pnpm ui:sweep`: the UI sweep (`packages/ui-sweep/README.md`). It boots studios in seeded states and checks every screen. Output: `.ui-sweep/run/report.md`, plus contact sheets in `.ui-sweep/sheets/`. For a quick run: `cd packages/ui-sweep && npx playwright test -c playwright.config.ts --project selftest --project routes`.
 - `node packages/cli/dist/cli.js serve [<project dir>]` runs the studio locally (no folder: the dashboard).
   `COPPERLINE_HOME` and `COPPERLINE_PROJECTS` move its home and new-project folder (use them for trials).
 
@@ -30,4 +31,8 @@ A local studio where a person and an AI agent design circuit boards together. Re
   touches only its own folder (less nested boards). The workspace directory goes through `WorkspaceStore`
   (owner-keyed, async); every driver passes `packages/workspace/test/contract.ts`. Never make the directory
   the source of design data: the files and git are.
+- Before calling UI work done:
+  - run the UI sweep and fix every high and medium finding, or say why it stands;
+  - have a fresh agent review the contact sheets against `packages/ui-sweep/review.md`;
+  - when a sweep finds a real bug, add a unit or e2e test for it. When it reports a false alarm, fix the checker and add a self-test case.
 - The UI reaches the studio only through declared capabilities in `api.ts` (a test enforces it).

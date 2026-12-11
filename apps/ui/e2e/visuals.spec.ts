@@ -1,10 +1,12 @@
-import { expect, type Page, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { expect, test } from '@copperline/ui-sweep/fixture';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { ROOT, serveFixture } from './serve';
 
 // Results as pictures, what they mark on the board, and the 3D board. Screenshots go to docs/design/milestone-1.6/.
-const SHOTS = join(ROOT, 'docs/design/milestone-1.6');
+// Under the UI sweep, screenshots go to its run folder, not the committed docs.
+const SHOTS = process.env.UI_SWEEP ? join(ROOT, '.ui-sweep/run/e2e/milestone-1.6') : join(ROOT, 'docs/design/milestone-1.6');
 mkdirSync(SHOTS, { recursive: true });
 let studio: Awaited<ReturnType<typeof serveFixture>>;
 test.beforeAll(async () => { studio = await serveFixture(4396); });
