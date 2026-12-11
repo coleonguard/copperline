@@ -326,6 +326,35 @@ results drawer and the JLCPCB export, and saves the screenshots in `docs/design/
 `e2e/visuals.spec.ts` covers the result pictures, the marks on the board and the 3D view
 (`docs/design/milestone-1.6/`).
 
+## Style, and checking the UI
+
+The studio's look is written down once, in [`apps/ui/style.yaml`](apps/ui/style.yaml): colours, type, spacing,
+corner radii and the principles behind them. Agents read it before writing CSS.
+
+```yaml
+colors:
+  ground: "#08090A"
+  text: ["#ECECEC", "#9A9EA5", "#7D828A", "#5A5F66"]
+  # White is the only accent for interaction. Colour means a verdict, or copper in the board drawing.
+  accents: { pass: "#7ACB98", fail: "#E5675F", warn: "#D9B76E", "top copper": "#C8B49C", "bottom copper": "#56606C" }
+  forbidden: [purple, orange, pink]
+type: { families: [Inter, JetBrains Mono], sizes: [10, 10.5, 11, 11.5, 12, 13, 15, 21], weights: [400, 500, 600] }
+```
+
+[watchingeye](https://github.com/coleonguard/watchingeye) (`packages/ui-sweep`) holds every screen to it. It drives the
+built studio through seeded states, a random monkey and the e2e specs, and checks each screen it reaches:
+colours and scales from `style.yaml`, overlap and clipping, WCAG 2.2, keyboard focus, and any pass shown on
+screen that the API does not back.
+
+```bash
+pnpm build && cd packages/ui-sweep
+npx watchingeye sweep            # 0 nothing new · 1 new problems · 2 the run broke
+npx watchingeye findings --new
+```
+
+A real bug it finds gets a test here (two keyboard-focus bugs so far, in `apps/ui/e2e/keyboard.spec.ts`).
+A false alarm gets fixed in watchingeye, with a self-test there.
+
 ## What is simulated or not yet real
 
 - SPICE, power and stock results come from the models vendored from Talos in `workers/talos/`. They
