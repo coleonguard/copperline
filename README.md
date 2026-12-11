@@ -7,7 +7,89 @@ edits tracks. You watch the board change live, review each change with its check
 reject it, and take over whenever you like. Every applied change is one git commit in your project,
 so history is ordinary git.
 
-![Main view](docs/design/milestone-1/main.png)
+![Copperline studio: TL-SN-002 with the door-magnet field mapped on the board](docs/images/readme/06-magnet.png)
+
+## Tour
+
+These screenshots show the studio on `fixtures/TL-SN-002`, a real two-layer sensor board from Talos.
+
+### 1. Open a board
+
+```bash
+node packages/cli/dist/cli.js serve fixtures/TL-SN-002 --open
+```
+
+The board opens in the middle of the window. Activity and chat are on the left, the selected part or the
+board totals are on the right, and the results strip runs along the bottom. Every check runs in the
+background. A result shows **pass** only once it has run on the board exactly as it is now.
+
+![The studio with the board, the activity column and the results strip](docs/images/readme/01-studio.png)
+
+`Layout`, `Schematic`, `Split` and `3D` switch views. In Split, clicking a part selects it in both views.
+
+![Layout and schematic side by side](docs/images/readme/11-split.png)
+
+![The board in 3D, built from KiCad's 3D library](docs/images/readme/09-3d.png)
+
+### 2. Read the results on the board
+
+Click any cell in the strip to open its drawer. The open check draws on the board itself.
+
+**SPICE.** The ngspice waveforms for each case, with the measured points marked. The parts and nets
+involved light up on the board.
+
+![SPICE waveform for the B12 VDD case](docs/images/readme/02-spice.png)
+
+**Rails.** Each rail's copper is shaded by how far it sags below its source. The worst point of each rail
+is listed beside kisi's estimate.
+
+![Rail voltage drop: /VSYS worst at 60.5 mV](docs/images/readme/07-rails.png)
+
+**Thermal.** KiCad Thermal Sim solves the copper temperature and draws it with isotherms. kisi's junction
+temperatures are in the table.
+
+![Thermal map of the copper with the per-part junction table](docs/images/readme/05-thermal.png)
+
+**Magnet.** The door magnet's field is mapped in the board plane, with the contours where it opens, closes
+and clips. A chart shows the field at the Hall sensor against the door gap. Move the sensor and the check
+re-runs.
+
+![Magnet field map and field-against-distance chart](docs/images/readme/06-magnet.png)
+
+**Power, Antenna, Stock.** The sleep budget as one bar per load; the keep-out around the radio module;
+JLCPCB stock for every line of the BOM.
+
+| Power | Antenna | Stock |
+|---|---|---|
+| ![Power](docs/images/readme/03-power.png) | ![Antenna](docs/images/readme/08-antenna.png) | ![Stock](docs/images/readme/04-stock.png) |
+
+### 3. Work with an agent
+
+Connect Claude Code (or any MCP client) and tell it "work with me in Copperline". Press `C` to pin a
+comment to a part or a spot. The agent answers in that thread. It can offer up to three buttons, and each
+one is either a change you can apply or a quick reply.
+
+![Asking the agent about U6; it offers three fixes](docs/design/milestone-1.5/03-agent-offers-choices.png)
+
+### 4. Let it lay out the board
+
+Place, route, repair and silkscreen clean-up run as jobs. You watch each one happen live on the board.
+Each job ends as a single proposal with its DRC result, which you accept or reject.
+
+![Re-routing U6: before, live, accepted](docs/images/layout-jobs/route.png)
+
+| Place | Repair | Silkscreen |
+|---|---|---|
+| ![Place](docs/images/layout-jobs/place.png) | ![Repair](docs/images/layout-jobs/repair.png) | ![Silk](docs/images/layout-jobs/silk.png) |
+
+### 5. Export for JLCPCB
+
+**Export for JLCPCB** in the Stock tab writes the Gerbers, drill files, BOM and placement file, plus a
+manifest with the commit and the check results, all into one zip. Copperline never uploads anything and
+never places an order.
+
+![The export finished](docs/design/milestone-1.5/07-exported-for-jlcpcb.png)
+
 
 ## What milestone 1 does
 
