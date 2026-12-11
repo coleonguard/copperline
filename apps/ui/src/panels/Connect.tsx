@@ -31,6 +31,15 @@ export function Connect({ agents, onClose }: { agents: Presence[]; onClose: () =
     window.addEventListener('mousedown', away);
     return () => window.removeEventListener('mousedown', away);
   }, [onClose]);
+  // Closing it (Escape, ✕) puts focus back on what opened it, if focus was dropped with the dialog.
+  useEffect(() => {
+    const opener = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
+    return () => {
+      const a = document.activeElement;
+      const dropped = !a || a === document.body || !a.isConnected || !!root.current?.contains(a);
+      if (dropped && opener?.isConnected) setTimeout(() => opener.focus({ preventScroll: true }), 0);
+    };
+  }, []);
   const run = (p: Promise<unknown>) => p.then(() => { setError(null); load(); }, (e: Error) => setError(e.message));
   const toggle = (list: Permission[], p: Permission): Permission[] => (list.includes(p) ? list.filter((x) => x !== p) : [...list, p]);
 
