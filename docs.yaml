@@ -1,0 +1,14 @@
+# Docs this repository keeps current. Format and rules: Slightly-Autonomous/.github standards/DOCUMENTATION.md
+docs:
+  - path: README.md
+    kind: prose
+    describes: [package.json, packages/cli/src/, packages/server/src/]
+    max_lines: 420
+    sections: [Run it, What is simulated or not yet real]
+  - path: CLAUDE.md
+    kind: prose
+    describes: [package.json]
+    max_lines: 80
+  - path: docs/agent-api.md
+    kind: prose
+    describes: [packages/agent-api/src/, packages/mcp/src/]

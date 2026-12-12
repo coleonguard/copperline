@@ -63,3 +63,5 @@ jobs:
           include-hidden-files: true
           if-no-files-found: ignore
           retention-days: 14
+  docs:
+    uses: Slightly-Autonomous/.github/.github/workflows/docs.yml@main

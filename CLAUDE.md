@@ -37,3 +37,4 @@ A local studio where a person and an AI agent design circuit boards together. Re
   - have a fresh agent review the contact sheets against `packages/ui-sweep/review.md` (`.ui-sweep/sheets/`);
   - when a sweep finds a real bug, add a unit or e2e test for it. When it reports a false alarm, fix the checker in watchingeye and add a self-test case there.
 - The UI reaches the studio only through declared capabilities in `api.ts` (a test enforces it).
+- **Docs:** if you change something a doc in `docs.yaml` describes, update that doc in the same change, and keep it no longer than its limit (delete what is gone; link instead of repeating). Never hand-edit a `<!-- generated:… -->` block. If no doc update is needed, say `docs: n/a` in the PR or commit. Rules: Slightly-Autonomous/.github `standards/DOCUMENTATION.md`.
