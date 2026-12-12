@@ -1,0 +1,62 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+# Placement and routing search on real boards never runs here (CLAUDE.md): only the workers' unit tests on small
+# synthetic boards, and checks on committed results.
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - run: pnpm typecheck
+      - run: pnpm test
+      - name: workers (Python 3.9)
+        run: python -m unittest discover workers/tests
+
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+        with: { browsers: 'true' }
+      - run: pnpm -F ui e2e
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with: { name: e2e-results, path: apps/ui/test-results/, if-no-files-found: ignore, retention-days: 14 }
+
+  # The UI sweep (watchingeye): every screen in seeded states against apps/ui/style.yaml, WCAG 2.2, the
+  # studio's own evidence. Fails on any problem above low; the report and contact sheets are kept.
+  ui-sweep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+        with: { browsers: 'true' }
+      - name: sweep
+        run: pnpm -F @copperline/ui-sweep sweep
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-sweep
+          path: |
+            .ui-sweep/run/report.md
+            .ui-sweep/run/findings.json
+            .ui-sweep/sheets/
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 14
