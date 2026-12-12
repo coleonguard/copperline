@@ -43,7 +43,7 @@ export function Drawer({ evidence, drawer, onDrawer, onGo, onAsk, onExport, onRe
           const h = headline(e);
           return (
             <button key={e.check} role="tab" aria-selected={e.check === v.check} className={e.check === v.check ? 'on' : ''} onClick={() => onDrawer({ check: e.check })}>
-              <span className={`pip ${s.tone}`} />{e.title}<span className="dim mono">{s.word === 'unknown' ? '–' : h.value}</span>
+              <span className={`pip ${s.tone}`} data-eye-check={e.check} />{e.title}<span className="dim mono">{s.word === 'unknown' ? '–' : h.value}</span>
             </button>
           );
         })}

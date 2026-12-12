@@ -65,6 +65,19 @@ test('comment on a part, choose the agent’s fix, chat, open results, export fo
   await draft.locator('textarea').press('Enter');
   const card = page.getByRole('dialog', { name: /Thread on U6/ });
   await expect(card).toContainText('Worried about the connector body');
+  // A card anchored under the board's buttons (Run, Comment, Fit) is drawn over them, so its own controls stay
+  // reachable: moved there, its Close button is what a click at its centre hits. The card goes back after.
+  const reachable = await card.evaluate((el) => {
+    const c = el as HTMLElement; const was = { top: c.style.top, left: c.style.left };
+    const a = document.querySelector('.board-actions')!.getBoundingClientRect();
+    const box = c.offsetParent!.getBoundingClientRect();
+    Object.assign(c.style, { top: `${a.top - box.top}px`, left: `${a.right - box.left - c.offsetWidth}px` });
+    const close = c.querySelector('button[aria-label="Close"]')!.getBoundingClientRect();
+    const hit = document.elementFromPoint(close.left + close.width / 2, close.top + close.height / 2);
+    Object.assign(c.style, was);
+    return !!hit && c.contains(hit);
+  });
+  expect(reachable, 'the thread card is drawn under the board actions').toBe(true);
 
   // 2. The agent hears it and answers with three buttons.
   let got = await heard;

@@ -43,7 +43,7 @@ export function ResultsStrip({ evidence: shown, onSelect, connected = true, focu
               <span className="unit">{v.stale || v.verdict === 'unknown' ? '' : shortUnit(h.unit)}</span>
             </span>{' '}
             <span className="verdict">
-              <span className={shown.tone}>{shown.word}</span>{' '}
+              <span className={shown.tone} data-eye-check={v.check}>{shown.word}</span>{' '}
               {v.regressions.length > 0 && !v.stale ? <span className="worse" data-tip={`Worse than the last pass: ${v.regressions.join(', ')}`}>worse</span> : null}
             </span>
             <Mini v={v} />
