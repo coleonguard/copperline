@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from '@copperline/ui-sweep/fixture';
-import { mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { ROOT, serveFixture } from './serve';
 
@@ -12,6 +13,11 @@ let studio: Awaited<ReturnType<typeof serveFixture>>;
 test.beforeAll(async () => { studio = await serveFixture(4396); });
 test.afterAll(() => studio?.close());
 const shot = (page: Page, name: string) => page.waitForTimeout(900).then(() => page.screenshot({ path: join(SHOTS, `${name}.png`) }));
+// Thermal, rails and magnet run local simulators (kisi, Thermal Sim, magpylib) installed by hand, not on CI runners.
+// Without them those checks say "unknown" and their pictures are not drawn: those parts of the spec need the tools.
+const tools = (p: string) => p.replace(/^~/, homedir());
+const SIMS = existsSync(tools(process.env.KISI_MJS ?? '~/.cache/talos-tools/kisi-bin/kisi.mjs'))
+  && existsSync(tools(process.env.COPPERLINE_SIM_PYTHON ?? '~/.cache/talos-tools/venv-sim/bin/python'));
 const marks = (page: Page) => page.locator('.board-canvas').getAttribute('data-marks').then(Number);
 
 test('results as pictures, on the board, and the board in 3D', async ({ page }) => {
@@ -46,6 +52,8 @@ test('results as pictures, on the board, and the board in 3D', async ({ page }) 
   await page.locator('.drawer tr', { hasText: 'C1525' }).click();
   await shot(page, '06-stock-line-on-board');
 
+  if (!SIMS) test.info().annotations.push({ type: 'skipped', description: 'thermal, magnet and rails pictures: kisi and magpylib are not installed here' });
+  if (SIMS) {
   // Thermal: kisi's part temperatures, Thermal Sim's map of the copper, isotherms on the board.
   await expect(page.getByRole('tab', { name: /Thermal \d/ })).toBeVisible({ timeout: 90_000 });
   await page.getByRole('tab', { name: /Thermal/ }).click();
@@ -69,6 +77,7 @@ test('results as pictures, on the board, and the board in 3D', async ({ page }) 
   await expect(page.locator('.board-canvas')).toHaveAttribute('data-field', 'voltage');
   await expect(page.locator('.drawer-body')).toContainText('/VSYS');
   await shot(page, '18-rail-voltage-drop');
+  }
 
   // Antenna: distance from the module's antenna, rings at 5/10/15 mm, large parts close to it.
   await page.getByRole('tab', { name: /Antenna/ }).click();
@@ -101,6 +110,7 @@ test('results as pictures, on the board, and the board in 3D', async ({ page }) 
   await expect.poll(() => marks(page)).toBeGreaterThan(5);
   await shot(page, '10-drc-rings');
 
+  if (!SIMS) return;
   // The same move takes U6 3 mm further from the magnet: the magnet check re-runs on the new board and fails.
   await page.getByRole('tab', { name: /Magnet/ }).click();
   await expect(page.locator('.drawer-body')).toContainText('Closes only within 3.4 mm', { timeout: 60_000 });

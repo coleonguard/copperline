@@ -3,6 +3,9 @@ import { cpSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
+// Projects the studio creates (create_project) commit as someone even where git has no identity (a CI runner).
+const GIT_PERSON = { GIT_AUTHOR_NAME: 'E2E Person', GIT_AUTHOR_EMAIL: 'e2e@example.invalid', GIT_COMMITTER_NAME: 'E2E Person', GIT_COMMITTER_EMAIL: 'e2e@example.invalid' };
+
 export const ROOT = resolve(import.meta.dirname, '../../..');
 
 /** A temporary git copy of the fixture with `copperline serve` running on it. */
@@ -16,7 +19,7 @@ export async function serveFixture(port: number) {
   git('config', 'user.email', 'e2e@example.invalid');
   git('add', '-A');
   git('commit', '-qm', 'fixture');
-  const server: ChildProcess = spawn('node', [join(ROOT, 'packages/cli/dist/cli.js'), 'serve', dir, '--port', String(port)], { env: { ...process.env, COPPERLINE_HOME: home } });
+  const server: ChildProcess = spawn('node', [join(ROOT, 'packages/cli/dist/cli.js'), 'serve', dir, '--port', String(port)], { env: { ...process.env, ...GIT_PERSON, COPPERLINE_HOME: home } });
   const line = await new Promise<string>((ok, fail) => {
     let out = '';
     server.stdout!.on('data', (d: Buffer) => { out += d; const m = /Open (\S+)/.exec(out); if (m) ok(m[1]!); });

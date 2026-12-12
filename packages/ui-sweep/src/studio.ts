@@ -4,6 +4,9 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import type { App, Truth } from 'watchingeye';
 
+// Projects the studio creates (create_project) commit as someone even where git has no identity (a CI runner).
+const GIT_PERSON = { GIT_AUTHOR_NAME: 'Sweep Person', GIT_AUTHOR_EMAIL: 'sweep@example.invalid', GIT_COMMITTER_NAME: 'Sweep Person', GIT_COMMITTER_EMAIL: 'sweep@example.invalid' };
+
 /** The repository root. */
 export const ROOT = resolve(import.meta.dirname, '../../..');
 
@@ -36,7 +39,7 @@ export async function startStudio(port: number, opts: { fixture?: string } = {})
     git('commit', '-qm', 'fixture');
   }
   const args = [join(ROOT, 'packages/cli/dist/cli.js'), 'serve', ...(dir ? [dir] : []), '--port', String(port)];
-  const server: ChildProcess = spawn('node', args, { env: { ...process.env, COPPERLINE_HOME: home, COPPERLINE_PROJECTS: projects } });
+  const server: ChildProcess = spawn('node', args, { env: { ...process.env, ...GIT_PERSON, COPPERLINE_HOME: home, COPPERLINE_PROJECTS: projects } });
   process.once('exit', () => { if (server.exitCode === null) server.kill(); });
   const link = await new Promise<string>((ok, fail) => {
     let out = '';
