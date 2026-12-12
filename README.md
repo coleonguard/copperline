@@ -341,7 +341,7 @@ colors:
 type: { families: [Inter, JetBrains Mono], sizes: [10, 10.5, 11, 11.5, 12, 13, 15, 21], weights: [400, 500, 600] }
 ```
 
-[watchingeye](https://github.com/coleonguard/watchingeye) (`packages/ui-sweep`) holds every screen to it. It drives the
+[watchingeye](https://github.com/Slightly-Autonomous/watchingeye) (`packages/ui-sweep`) holds every screen to it. It drives the
 built studio through seeded states, a random monkey and the e2e specs, and checks each screen it reaches:
 colours and scales from `style.yaml`, overlap and clipping, WCAG 2.2, keyboard focus, and any pass shown on
 screen that the API does not back.

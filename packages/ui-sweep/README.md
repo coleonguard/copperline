@@ -1,6 +1,6 @@
 # UI sweep
 
-Copperline's UI sweep runs on [watchingeye](https://github.com/coleonguard/watchingeye). It:
+Copperline's UI sweep runs on [watchingeye](https://github.com/Slightly-Autonomous/watchingeye). It:
 1. boots real studios in seeded states;
 2. drives them every way it can;
 3. checks every screen it reaches against rules nobody writes per feature;

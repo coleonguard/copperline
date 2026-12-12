@@ -8,7 +8,7 @@ A local studio where a person and an AI agent design circuit boards together. Re
 - `pnpm install`, `pnpm test`, `pnpm typecheck`, `pnpm build`
 - `python3 -m unittest discover workers/tests`
 - `pnpm -F ui e2e` (Playwright; needs `pnpm build` first)
-- `pnpm ui:sweep`: the UI sweep, run by [watchingeye](https://github.com/coleonguard/watchingeye) (`packages/ui-sweep/README.md`). It boots studios in seeded states and checks every screen. Copperline's part is `packages/ui-sweep/src/eye.ts`; fix engine problems in watchingeye, then bump its pinned commit. Output: `.ui-sweep/run/report.md`, plus contact sheets in `.ui-sweep/sheets/`. For a quick run: `cd packages/ui-sweep && npx playwright test -c playwright.config.ts --project selftest --project routes`.
+- `pnpm ui:sweep`: the UI sweep, run by [watchingeye](https://github.com/Slightly-Autonomous/watchingeye) (`packages/ui-sweep/README.md`). It boots studios in seeded states and checks every screen. Copperline's part is `packages/ui-sweep/src/eye.ts`; fix engine problems in watchingeye, then bump its pinned commit. Output: `.ui-sweep/run/report.md`, plus contact sheets in `.ui-sweep/sheets/`. For a quick run: `cd packages/ui-sweep && npx playwright test -c playwright.config.ts --project selftest --project routes`.
 - `node packages/cli/dist/cli.js serve [<project dir>]` runs the studio locally (no folder: the dashboard).
   `COPPERLINE_HOME` and `COPPERLINE_PROJECTS` move its home and new-project folder (use them for trials).
 
