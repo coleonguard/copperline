@@ -29,6 +29,10 @@ runs:
         /usr/bin/python3 -m venv "$RUNNER_TEMP/venv-sim"
         "$RUNNER_TEMP/venv-sim/bin/pip" install -q magpylib==6.3.0 numpy==2.5.5 scipy==1.18.1
         echo "COPPERLINE_SIM_PYTHON=$RUNNER_TEMP/venv-sim/bin/python" >> "$GITHUB_ENV"
+    # Studios commit every accepted change; a runner has no git identity (a person's machine does).
+    - name: Git identity
+      shell: bash
+      run: git config --global user.name "Copperline CI" && git config --global user.email "ci@copperline.invalid"
     - run: pnpm install --frozen-lockfile
       shell: bash
     - run: pnpm build
