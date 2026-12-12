@@ -35,7 +35,7 @@ jobs:
         with: { browsers: 'true' }
       - run: pnpm -F ui e2e
       - if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with: { name: e2e-results, path: apps/ui/test-results/, if-no-files-found: ignore, retention-days: 14 }
 
   # The UI sweep (watchingeye): every screen in seeded states against apps/ui/style.yaml, WCAG 2.2, the
@@ -50,7 +50,7 @@ jobs:
       - name: sweep
         run: pnpm -F @copperline/ui-sweep sweep
       - if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ui-sweep
           path: |
