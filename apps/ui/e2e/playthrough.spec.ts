@@ -38,7 +38,9 @@ test('comment on a part, choose the agent’s fix, chat, open results, export fo
   // The agent starts listening, as Claude Code does after "work with me in Copperline".
   let after = 0;
   const listen = () => studio.read('wait_for_activity', { after, timeout_s: 30 }, AGENT) as Promise<{ next_after: number; activity: { kind: string; thread?: string; text?: string }[] }>;
-  let heard = listen();
+  // Each wait reads from the cursor, so it is opened just before it is needed: one opened at the start could
+  // time out empty while a slow machine is still loading the page.
+  let heard: ReturnType<typeof listen>;
   // Claude Code loops on wait_for_activity; keep one long poll open the whole time so the studio shows it listening.
   let stop = false;
   void (async () => {
@@ -80,7 +82,7 @@ test('comment on a part, choose the agent’s fix, chat, open results, export fo
   expect(reachable, 'the thread card is drawn under the board actions').toBe(true);
 
   // 2. The agent hears it and answers with three buttons.
-  let got = await heard;
+  let got = await listen();
   expect(got.activity[0]).toMatchObject({ kind: 'message', text: expect.stringContaining('Is U6 too close') });
   after = got.next_after;
   const tid = got.activity[0]!.thread!;
