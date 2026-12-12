@@ -21,6 +21,14 @@ runs:
         sudo apt-get install -y -q --no-install-recommends kicad kicad-symbols kicad-footprints
         echo "KICAD_CLI=$(command -v kicad-cli)" >> "$GITHUB_ENV"
         kicad-cli version
+    # The magnet check's simulator (magpylib, numpy, scipy), in its own Python like ~/.cache/talos-tools/venv-sim,
+    # same versions. The thermal check's kisi and Thermal Sim are installed by hand and are not on runners.
+    - name: Magnet simulator
+      shell: bash
+      run: |
+        /usr/bin/python3 -m venv "$RUNNER_TEMP/venv-sim"
+        "$RUNNER_TEMP/venv-sim/bin/pip" install -q magpylib==6.3.0 numpy==2.5.5 scipy==1.18.1
+        echo "COPPERLINE_SIM_PYTHON=$RUNNER_TEMP/venv-sim/bin/python" >> "$GITHUB_ENV"
     - run: pnpm install --frozen-lockfile
       shell: bash
     - run: pnpm build
