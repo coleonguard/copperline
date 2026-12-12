@@ -14,6 +14,6 @@
   },
   "devDependencies": {
     "@playwright/test": "1.65.1",
-    "watchingeye": "github:Slightly-Autonomous/watchingeye#59c1eaf105951895f1fe27d4aed5023327a5cef4"
+    "watchingeye": "github:Slightly-Autonomous/watchingeye#96501ecb5e6209dd858c0315d61f4051037dbfe4"
   }
 }
