@@ -10,7 +10,7 @@ import { ROOT } from './src/studio';
 export default defineConfig(sweepConfig({
   out: join(ROOT, '.ui-sweep'),
   sweeps: 'sweeps',
-  // The same waits as apps/ui/playwright.config.ts: the specs were written for them.
-  flows: { testDir: '../../apps/ui/e2e', timeout: 120_000, expect: { timeout: 30_000 } },
+  // Twice the test time of apps/ui/playwright.config.ts: every screen is also checked here, and CI machines vary.
+  flows: { testDir: '../../apps/ui/e2e', timeout: 240_000, expect: { timeout: 30_000 } },
   title: 'Copperline UI sweep',
 }));
