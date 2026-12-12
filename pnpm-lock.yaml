@@ -188,8 +188,8 @@ importers:
         specifier: 1.65.1
         version: 1.65.1
       watchingeye:
-        specifier: github:Slightly-Autonomous/watchingeye#0688cc7f1305fe4528718bf8b6fe0b77ccd2b47a
-        version: https://codeload.github.com/Slightly-Autonomous/watchingeye/tar.gz/0688cc7f1305fe4528718bf8b6fe0b77ccd2b47a(@playwright/test@1.65.1)(playwright-core@1.65.1)
+        specifier: github:Slightly-Autonomous/watchingeye#9a69324acf492dd66e172ffcfed38e5e8fd146bb
+        version: https://codeload.github.com/Slightly-Autonomous/watchingeye/tar.gz/9a69324acf492dd66e172ffcfed38e5e8fd146bb(@playwright/test@1.65.1)(playwright-core@1.65.1)
 
   packages/workspace:
     dependencies:
@@ -1681,8 +1681,8 @@ packages:
     resolution: {integrity: sha512-4Nsy8K5Tr6SPDH9jhKJOHf7ChDrc1zufZTVSF7x72hwuEXBqxqk9G6cK+K2NRUtB3iELRJqjXb4JPDMBjMTl2Q==}
     engines: {node: ^22.22.2 || ^24.15.0 || >=26.0.0}
 
-  watchingeye@https://codeload.github.com/Slightly-Autonomous/watchingeye/tar.gz/0688cc7f1305fe4528718bf8b6fe0b77ccd2b47a:
-    resolution: {tarball: https://codeload.github.com/Slightly-Autonomous/watchingeye/tar.gz/0688cc7f1305fe4528718bf8b6fe0b77ccd2b47a}
+  watchingeye@https://codeload.github.com/Slightly-Autonomous/watchingeye/tar.gz/9a69324acf492dd66e172ffcfed38e5e8fd146bb:
+    resolution: {tarball: https://codeload.github.com/Slightly-Autonomous/watchingeye/tar.gz/9a69324acf492dd66e172ffcfed38e5e8fd146bb}
     version: 0.1.0
     engines: {node: '>=20'}
     hasBin: true
@@ -3251,7 +3251,7 @@ snapshots:
       xml-name-validator: 5.0.0
     optional: true
 
-  watchingeye@https://codeload.github.com/Slightly-Autonomous/watchingeye/tar.gz/0688cc7f1305fe4528718bf8b6fe0b77ccd2b47a(@playwright/test@1.65.1)(playwright-core@1.65.1):
+  watchingeye@https://codeload.github.com/Slightly-Autonomous/watchingeye/tar.gz/9a69324acf492dd66e172ffcfed38e5e8fd146bb(@playwright/test@1.65.1)(playwright-core@1.65.1):
     dependencies:
       '@axe-core/playwright': 4.14.1(playwright-core@1.65.1)
       '@playwright/test': 1.65.1
