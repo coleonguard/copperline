@@ -234,7 +234,7 @@ A **project** is one git repository holding one or more **boards** (a board is a
 dashboard at `/` lists every project with its boards: a drawn thumbnail, parts, layers, size, the last
 commit, and ERC, DRC and stock. A verdict shows only for a board the studio has checked since its last
 change; anything else shows as unknown. Each board opens at `/p/<project>/<board>`, with a switcher to the
-project's other boards.
+project's other boards. Add `?at=<address>` to open it at a place, for example `?at=part:U6`.
 
 - **New project** makes a git repository in `~/Copperline/<name>` (or `$COPPERLINE_PROJECTS`) with a README,
   a `.gitignore` and a first, empty board in `boards/<name>/`. **New board** adds another to `boards/`.

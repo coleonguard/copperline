@@ -1,6 +1,6 @@
 import { AnimatePresence } from 'motion/react';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import { api } from './api';
+import { api, takeAt } from './api';
 import { BoardView } from './board/BoardView';
 import { layerOrder, nextLayer } from './board/layers';
 import { DiffOverlay } from './panels/DiffOverlay';
@@ -92,6 +92,15 @@ export function App() {
     return () => window.removeEventListener('keydown', key);
   }, [s.board, s.layer, s.commentMode, s.draft, s.openThread, s.drawer, diffId, studio]);
 
+  // A link from outside names the place to open at; go() is made below, once the board is loaded.
+  const [at, setAt] = useState(takeAt);
+  const goRef = useRef<(address: string) => void>(() => undefined);
+  useEffect(() => {
+    if (!at || !s.loaded || !s.board) return;
+    goRef.current(at);
+    setAt(null);
+  }, [at, s.loaded, s.board]);
+
   if (!s.loaded) {
     return <div className="ui loading"><span className="brand">Copperline</span><span className="dim">{s.error ? `Cannot reach the studio: ${s.error}. Open the link printed by copperline serve.` : 'Opening the project…'}</span></div>;
   }
@@ -122,6 +131,8 @@ export function App() {
   const go = (address: string) => {
     const a = parseAddress(address);
     if (!a) return;
+    // A part that isn't on this board (renamed, or another board's): stay where you are.
+    if (a.kind === 'part' && !anchorPoint(address, s.board)) return;
     const sel = addressSelection(address);
     if (sel) studio.select(sel);
     if (a.kind === 'part') { const p = anchorPoint(address, s.board); if (p) setGoTo({ x_mm: p[0], y_mm: p[1] }); }
@@ -136,6 +147,7 @@ export function App() {
     if (a.kind === 'view' && ['layout', 'schematic', 'split', '3d'].includes(a.id)) setView(a.id as 'layout');
     if ((a.kind === 'part' || a.kind === 'point') && view === 'schematic') setView('layout');
   };
+  goRef.current = go;
 
   const stageSize = { w: stage.current?.clientWidth ?? 800, h: stage.current?.clientHeight ?? 600 };
   const board = (

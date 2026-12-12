@@ -1,4 +1,4 @@
-import { decl } from '@copperline/agent-api';
+import { decl, parseAddress } from '@copperline/agent-api';
 import { route, type Route } from './route';
 import type { Board3dInfo, Workspace, Anchor, Change, EvidenceView, FabExport, LayoutJob, Mode, ScreenContext, StreamEvent, StudioSnapshot, Thread } from './types';
 
@@ -19,6 +19,16 @@ export function token(): string {
     window.history.replaceState(null, '', url.pathname + url.search + url.hash);
   }
   return t ?? sessionStorage.getItem(KEY) ?? '';
+}
+
+/** The place a link from outside asked for (?at=part:U6), once: it leaves the address bar with the token. */
+export function takeAt(): string | null {
+  const url = new URL(window.location.href);
+  const at = url.searchParams.get('at');
+  if (at === null) return null;
+  url.searchParams.delete('at');
+  window.history.replaceState(null, '', url.pathname + url.search + url.hash);
+  return parseAddress(at) ? at : null;
 }
 
 async function call<T>(path: string, body?: unknown): Promise<T> {

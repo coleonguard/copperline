@@ -83,3 +83,17 @@ test('an agent gets a picture of the board as the person sees it', async () => {
   const zoomed = (await studio.read('snapshot', { view: 'layout', region: [180, 110, 200, 130], layer: 'top' }, AGENT)) as { png_base64: string };
   writeFileSync(join(SHOTS, '04-agent-snapshot-region.png'), Buffer.from(zoomed.png_base64, 'base64'));
 });
+
+test('a link from outside opens the board at an exact place', async ({ page }) => {
+  // The lab (and any other page) links to /p/<project>/<board>?at=<address>.
+  await page.goto(`${studio.url}${studio.page}?token=${studio.token}&at=part:U6`);
+  await expect(page.locator('.board-canvas[data-ready="true"]')).toBeAttached();
+  await expect(page.getByRole('complementary', { name: 'Inspector' })).toContainText('U6');
+  // The token and the place leave the address bar, so a reload or a copied link carries neither.
+  expect(new URL(page.url()).search).toBe('');
+  // A part this board doesn't have, or something that isn't an address, just opens the board.
+  await page.goto(`${studio.url}${studio.page}?at=part:NOPE9`);
+  await expect(page.getByRole('complementary', { name: 'Inspector' })).not.toBeEmpty();
+  await page.goto(`${studio.url}${studio.page}?at=javascript:alert(1)//`);
+  await expect(page.locator('.board-canvas[data-ready="true"]')).toBeAttached();
+});
