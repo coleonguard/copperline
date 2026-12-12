@@ -18,10 +18,12 @@ const shot = (page: Page, name: string) => page.waitForTimeout(900).then(() => p
 const tools = (p: string) => p.replace(/^~/, homedir());
 const SIMS = existsSync(tools(process.env.KISI_MJS ?? '~/.cache/talos-tools/kisi-bin/kisi.mjs'))
   && existsSync(tools(process.env.COPPERLINE_SIM_PYTHON ?? '~/.cache/talos-tools/venv-sim/bin/python'));
+// A CI runner has two cores and re-runs every check after each change: the same steps take about twice as long.
+const SLOW = process.env.CI ? 2 : 1;
 const marks = (page: Page) => page.locator('.board-canvas').getAttribute('data-marks').then(Number);
 
 test('results as pictures, on the board, and the board in 3D', async ({ page }) => {
-  test.setTimeout(240_000);
+  test.setTimeout(240_000 * SLOW);
   await page.goto(`${studio.url}${studio.page}?token=${studio.token}`);
   await expect(page.locator('.board-canvas[data-ready="true"]')).toBeAttached();
   await expect(page.locator('.cell', { hasText: 'Stock' }).locator('.verdict')).toHaveText(/pass/, { timeout: 60_000 });
@@ -104,7 +106,7 @@ test('results as pictures, on the board, and the board in 3D', async ({ page }) 
   const st = (await studio.read('state')) as { board: { footprints: { ref: string; x_mm: number; y_mm: number; rot_deg: number }[] } };
   const u6 = st.board.footprints.find((f) => f.ref === 'U6')!;
   await studio.act('move_part', { ref: 'U6', x_mm: u6.x_mm - 3, y_mm: u6.y_mm, rot_deg: u6.rot_deg, summary: 'Move U6 3 mm left' });
-  await expect(page.locator('.cell', { hasText: 'DRC' }).locator('.verdict')).toHaveText(/fail/, { timeout: 60_000 });
+  await expect(page.locator('.cell', { hasText: 'DRC' }).locator('.verdict')).toHaveText(/fail/, { timeout: 60_000 * SLOW });
   await page.locator('.cell', { hasText: 'DRC' }).click();
   await page.locator('.findings-list .finding').nth(2).click();
   await expect.poll(() => marks(page)).toBeGreaterThan(5);

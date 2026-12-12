@@ -16,7 +16,8 @@ describe('reading the working tree', () => {
     const later = new Date(Date.now() + 5_000);
     utimesSync(join(dir, 'b.kicad_pcb'), later, later);
     const index = join(dir, '.git/index');
-    const old = new Date(Date.now() - 60_000);
+    // A whole second: a time with milliseconds does not round-trip exactly through the file system (ext4 on CI).
+    const old = new Date(Math.floor((Date.now() - 60_000) / 1000) * 1000);
     utimesSync(index, old, old);
     expect(await dirtyDesignFiles(dir)).toEqual([]);
     expect(statSync(index).mtimeMs).toBe(old.getTime());
